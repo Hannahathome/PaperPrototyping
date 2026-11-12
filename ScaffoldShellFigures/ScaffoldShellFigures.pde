@@ -20,6 +20,7 @@
 //   Geometry.pde  shell vertices + the scaffold geometry (ported from ScaffoldShell/Frame.pde)
 //   Camera.pde    the shared orbit / pan / zoom
 //   Render.pde    drawing the three panels
+//   Dimensions.pde  the toggleable dimensions overlay
 //   UI.pde        the ControlP5 sidebar
 //   Export.pde    high-resolution PNG
 
@@ -86,6 +87,7 @@ final int MAX_RIGS = 4;
 boolean orthoView    = false;
 boolean showRigBoxes = true;
 boolean showLabels   = true;
+boolean showDimensions = false;   // the parameter overlay (Dimensions.pde)
 float   overlayAlpha = 90;    // assembly panel; the Shell panel is always opaque
 float   edgeWeight   = 1.0;   // screen pixels; scaled up with the export
 
@@ -117,7 +119,7 @@ final String[] PANEL_FILES  = { "shell", "scaffold", "assembly" };
 PGraphics[] panelBufs = new PGraphics[3];
 int panelX0, panelY0, panelW, panelH;
 
-PFont fontTitle, fontHeader, fontBody, fontLabel;
+PFont fontTitle, fontHeader, fontBody, fontLabel, fontDim;
 
 void settings() {
   size(1500, 850, P3D);
@@ -133,6 +135,7 @@ void setup() {
   fontHeader = createFont("SansSerif.bold", 11, true);
   fontBody   = createFont("SansSerif", 11, true);
   fontLabel  = createFont("SansSerif.bold", 32, true);   // drawn smaller; large for sharp exports
+  fontDim    = createFont("SansSerif", 32, true);        // dimension labels, likewise
 
   rigs.add(new Rig(24, 24, 10, 0, 0, 8, 0));
 
@@ -241,5 +244,7 @@ void keyPressed() {
     exportRequested = true;
   } else if (key == 'o' || key == 'O') {
     cp5.getController("orthoView").setValue(orthoView ? 0 : 1);
+  } else if (key == 'd' || key == 'D') {
+    cp5.getController("showDimensions").setValue(showDimensions ? 0 : 1);
   }
 }

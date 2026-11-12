@@ -27,6 +27,7 @@ Requires the **ControlP5** library. It reads no files.
 | Mouse wheel | zoom |
 | `R` | reset the view |
 | `O` | toggle orthographic / perspective |
+| `D` | toggle the dimensions overlay |
 | `H` | hide or show the sidebar, so the panels fill the window |
 | `S` | save PNG |
 
@@ -39,11 +40,30 @@ The sidebar has these sections:
   that cycles through ScaffoldShell's M5Atom / M5Core footprints, and size, offset and
   rotation.
 - **View:** overlay opacity (the shell in panel c; panel a is always opaque), edge weight,
-  orthographic, and panel letters.
+  orthographic, panel letters, and **Dimensions** (see below).
 - **Export:** PNG scale (1–6×) and transparent background.
 
 Diameters are **circumscribed** diameters (2 × centre-to-corner). ScaffoldShell's own
 "diameter" field agrees, except for 4-sided shapes, where it reports the side length.
+
+## Dimensions overlay
+
+**Dimensions** (or `D`) labels each panel with the numbers behind it, drawn like a technical
+drawing:
+
+| Panel | Shows |
+|---|---|
+| a, Shell | height, top and bottom diameter as dimension lines; number of sides |
+| b, Scaffold | each component's size (and preset name) on a leader; strut radius, wall flap and clearance |
+| c, Shell + scaffold | the shell's dimension lines, the component labels, number of sides and clearance |
+
+The lines follow the model as you orbit: each one is placed on the model, then pushed out
+until it clears the shell's outline, so it never runs across the shape. The height sits on
+the corner furthest to the right, and each diameter runs corner to corner along the
+direction that looks most level. Values without a line to sit on are listed in the bottom
+left of the panel. Numbers always use a decimal point, whatever the computer's language.
+
+When it is on, the overlay is part of every exported PNG, including the single-panel files.
 
 ## Export
 
@@ -108,5 +128,6 @@ ScaffoldShell can give a scaffold.
 | `Geometry.pde` | shell vertices; scaffold geometry ported from ScaffoldShell |
 | `Camera.pde` | the shared orbit / pan / zoom camera and its mouse handling |
 | `Render.pde` | drawing shell, struts and component boxes into a panel |
+| `Dimensions.pde` | the dimensions overlay: dimension lines, component labels and the legend |
 | `UI.pde` | ControlP5 sidebar and its events |
 | `Export.pde` | high-resolution PNG export |

@@ -44,6 +44,7 @@ void renderPanel(PGraphics pg, int kind, ShellGeometry sg, FrameGeometry fg, flo
     }
     if (kind == PANEL_ASSEMBLY) drawShell(pg, sg, overlayAlpha, k);
   }
+  if (showDimensions) drawDimensions(pg, kind, sg, fg, k);   // last: flat, on top (Dimensions.pde)
   pg.endDraw();
 }
 

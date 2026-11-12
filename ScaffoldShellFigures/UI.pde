@@ -67,6 +67,7 @@ void setupUI() {
   slider("overlayAlpha", "Overlay opacity", 0, 255, 0, overlayAlpha);
   slider("edgeWeight",   "Edge weight",     0.25, 4, 2, edgeWeight);
   toggleRow("orthoView", "Orthographic", "showLabels", "Panel letters");
+  toggleRow("showDimensions", "Dimensions (D)", null, null);
   button("btnResetView", "Reset view (R)", UI_X, uiY, 110);
   uiY += UI_ROW + 4;
 
@@ -249,7 +250,7 @@ void drawSidebar(FrameGeometry fg) {
 
   textAlign(LEFT, BOTTOM);
   fill(CLR_TEXT_MUTED);
-  text("Drag: orbit   Right/Shift-drag: pan   Wheel: zoom\nR reset   O ortho   H hide UI   S save", UI_X, height - 30);
+  text("Drag: orbit   Right/Shift-drag: pan   Wheel: zoom\nR reset  O ortho  D dimensions  H hide UI  S save", UI_X, height - 30);
   if (statusLine.length() > 0) {
     fill(CLR_TEXT);
     text(statusLine, UI_X, height - 12);
