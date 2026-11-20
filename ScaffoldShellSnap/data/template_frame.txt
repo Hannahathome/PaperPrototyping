@@ -1,0 +1,281 @@
+// Frustum cage (drawn once) + per-rig internal supports (drawn once per rig).
+//
+// `phase` rotates the vertex ring. The sketch passes -90 - 180/n, which carries this
+// module's "vertex 0 at 0 degrees" onto PaperPolyhedra's "edge 0 midpoint at -90 degrees",
+// so every vertical strut lands in a corner of the folded shell rather than in the middle
+// of a facet. Frame.pde derives it; do not hardcode a value here.
+//
+// `with_spokes` adds the floor bracing from each base midpoint to the axis. It only earns
+// its material when the frame carries rigs, so an empty cage leaves it off.
+//
+// boxCage is the same cage for a cuboid shell, whose top and bottom are rectangles rather
+// than regular polygons. It takes lengths (along x) and widths (along y) instead of radii,
+// and needs no phase: corner 0 is at (-x, -y), which is where the shell's corner 0 is.
+
+module frustumCage(
+    frustum_nside, frustum_bottom_radius, frustum_top_radius, frustum_height, edge_radius,
+    phase = 0, with_spokes = true
+){
+    $fn = 16;
+    bottom_radius = frustum_bottom_radius - edge_radius;
+    top_radius    = frustum_top_radius - edge_radius;
+    height        = frustum_height - (2 * edge_radius);
+    vertices = [
+        for (i = [0 : frustum_nside - 1])
+            let(angle = i * 360 / frustum_nside + phase)
+            [bottom_radius * cos(angle), bottom_radius * sin(angle), -height/2],
+
+        for (i = [0 : frustum_nside - 1])
+            let(angle = i * 360 / frustum_nside + phase)
+            [top_radius * cos(angle), top_radius * sin(angle), height/2]
+    ];
+    _cage(vertices, frustum_nside, height, edge_radius, with_spokes);
+}
+
+module boxCage(
+    bottom_length, bottom_width, top_length, top_width, box_height, edge_radius,
+    with_spokes = true
+){
+    $fn = 16;
+    bl     = bottom_length / 2 - edge_radius;
+    bw     = bottom_width  / 2 - edge_radius;
+    tl     = top_length    / 2 - edge_radius;
+    tw     = top_width     / 2 - edge_radius;
+    height = box_height - (2 * edge_radius);
+    signs  = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    vertices = [
+        for (s = signs) [s[0] * bl, s[1] * bw, -height/2],
+        for (s = signs) [s[0] * tl, s[1] * tw,  height/2]
+    ];
+    _cage(vertices, 4, height, edge_radius, with_spokes);
+}
+
+// The cage itself, from its corners: the bottom ring first, then the top ring.
+module _cage(vertices, n, height, edge_radius, with_spokes) {
+    vertex_radius = edge_radius;
+    bottom_cross_spokes = [
+        for (i = [0 : n - 1]) let(
+            p1 = vertices[i],
+            p2 = vertices[(i + 1) % n],
+            midpoint = (p1 + p2) / 2,
+            center   = [0, 0, -height/2]
+        )
+        [midpoint, center]
+    ];
+    union() {
+        for (i = [0 : n - 1]) {
+            translate(vertices[i]) sphere(r = vertex_radius);
+        }
+        // Bottom perimeter ring
+        for (i = [0 : n - 1]) {
+            _local_draw_edge(vertices[i], vertices[(i + 1) % n], edge_radius);
+        }
+        // Vertical wall struts (wedged flap tips, sheared flush by the top slice)
+        for (i = [0 : n - 1]) {
+            _local_draw_half_edge(vertices[i], vertices[i + n], edge_radius, 0);
+        }
+        if (with_spokes) {
+            for (spoke = bottom_cross_spokes) {
+                _local_draw_edge(spoke[0], spoke[1], edge_radius);
+            }
+        }
+    }
+}
+
+module rigSupport(
+    frustum_height, edge_radius,
+    cuboid_width, cuboid_depth, cuboid_height,
+    cuboid_offset_x, cuboid_offset_y, cuboid_offset_z, cuboid_rotation,
+    strut_mode = 1, strut_spacing = 15
+){
+    $fn = 16;
+    vertex_radius   = edge_radius;
+    height          = frustum_height - (2 * vertex_radius);
+    hx              = cuboid_width / 2;
+    hy              = cuboid_depth / 2;
+    z_bottom        = -height/2;
+    z_support_start = z_bottom;
+    z_cuboid_bot    = z_bottom + cuboid_offset_z - edge_radius*2;
+    z_cuboid_top    = z_cuboid_bot + cuboid_height;
+    center_start = [cuboid_offset_x, cuboid_offset_y, z_support_start];
+    center_end   = [cuboid_offset_x, cuboid_offset_y, z_cuboid_bot];
+    half_sp = strut_spacing / 2;
+    // strut_mode 2 = two posts per face (spread by strut_spacing); 1 = one post per face
+    supports = strut_mode == 2 ? [
+        // +Y face: two posts spread along X
+        [[cuboid_offset_x - half_sp, cuboid_offset_y + hy + edge_radius, z_support_start],
+         [cuboid_offset_x - half_sp, cuboid_offset_y + hy + edge_radius, z_cuboid_top]],
+        [[cuboid_offset_x + half_sp, cuboid_offset_y + hy + edge_radius, z_support_start],
+         [cuboid_offset_x + half_sp, cuboid_offset_y + hy + edge_radius, z_cuboid_top]],
+        // -Y face: two posts spread along X
+        [[cuboid_offset_x - half_sp, cuboid_offset_y - hy - edge_radius, z_support_start],
+         [cuboid_offset_x - half_sp, cuboid_offset_y - hy - edge_radius, z_cuboid_top]],
+        [[cuboid_offset_x + half_sp, cuboid_offset_y - hy - edge_radius, z_support_start],
+         [cuboid_offset_x + half_sp, cuboid_offset_y - hy - edge_radius, z_cuboid_top]],
+        // +X face: two posts spread along Y
+        [[cuboid_offset_x + hx + edge_radius, cuboid_offset_y - half_sp, z_support_start],
+         [cuboid_offset_x + hx + edge_radius, cuboid_offset_y - half_sp, z_cuboid_top]],
+        [[cuboid_offset_x + hx + edge_radius, cuboid_offset_y + half_sp, z_support_start],
+         [cuboid_offset_x + hx + edge_radius, cuboid_offset_y + half_sp, z_cuboid_top]],
+        // -X face: two posts spread along Y
+        [[cuboid_offset_x - hx - edge_radius, cuboid_offset_y - half_sp, z_support_start],
+         [cuboid_offset_x - hx - edge_radius, cuboid_offset_y - half_sp, z_cuboid_top]],
+        [[cuboid_offset_x - hx - edge_radius, cuboid_offset_y + half_sp, z_support_start],
+         [cuboid_offset_x - hx - edge_radius, cuboid_offset_y + half_sp, z_cuboid_top]]
+    ] : [
+        [[cuboid_offset_x, cuboid_offset_y + hy + edge_radius, z_support_start],
+         [cuboid_offset_x, cuboid_offset_y + hy + edge_radius, z_cuboid_top]],
+        [[cuboid_offset_x, cuboid_offset_y - hy - edge_radius, z_support_start],
+         [cuboid_offset_x, cuboid_offset_y - hy - edge_radius, z_cuboid_top]],
+        [[cuboid_offset_x + hx + edge_radius, cuboid_offset_y, z_support_start],
+         [cuboid_offset_x + hx + edge_radius, cuboid_offset_y, z_cuboid_top]],
+        [[cuboid_offset_x - hx - edge_radius, cuboid_offset_y, z_support_start],
+         [cuboid_offset_x - hx - edge_radius, cuboid_offset_y, z_cuboid_top]]
+    ];
+    cuboid_bottom_connectors = [
+        for (line = supports) [center_start, line[0]]
+    ];
+    union() {
+        // Spine + base link sit on the rig axis (rotation-invariant)
+        _local_draw_edge(center_start, center_end, edge_radius);
+        _local_draw_edge([0, 0, z_bottom], center_start, edge_radius);
+
+        // Posts + connectors yaw about the rig centre (offset_x, offset_y)
+        translate([cuboid_offset_x, cuboid_offset_y, 0])
+        rotate([0, 0, cuboid_rotation])
+        translate([-cuboid_offset_x, -cuboid_offset_y, 0])
+        union() {
+            for (line = supports) {
+                _local_draw_edge(line[0], line[1], edge_radius);
+                translate(line[0]) sphere(r = vertex_radius);
+            }
+            for (conn = cuboid_bottom_connectors) {
+                _local_draw_edge(conn[0], conn[1], edge_radius);
+            }
+        }
+    }
+
+    // Translucent reference box (rotated about the rig centre)
+    translate([cuboid_offset_x, cuboid_offset_y, z_cuboid_bot + cuboid_height/2])
+        rotate([0, 0, cuboid_rotation])
+            %cube([cuboid_width, cuboid_depth, cuboid_height], center=true);
+}
+
+// Snap-fit rig: the component is pushed in from above and clicks into place. Four L-shaped
+// corner walls, standing on the bed, locate it; a 45 degree corbel inside each wall is the
+// ledge it rests on. Two flat cantilever beams, centred on its LONG sides and rising from a
+// rigid floor bar, spread as it goes in and hook over its top edge. Nothing overhangs more
+// than 45 degrees (at return_angle <= 45), so it prints upright without support. SnapFit.pde in the sketch does the same arithmetic
+// for the preview and the strain check -- keep the two in step.
+//
+// Rig-local space: x along the long side, y across it. A rig deeper than it is wide is
+// turned 90 degrees so the beams still land on the long sides.
+// Angles are from vertical: return = 90 is permanent, lower pulls out more easily.
+function _snap_cot(a) = a >= 89.9 ? 0 : 1 / tan(max(a, 1));
+
+module rigSnapFit(
+    frustum_height, edge_radius,
+    cuboid_width, cuboid_depth, cuboid_height,
+    cuboid_offset_x, cuboid_offset_y, cuboid_offset_z, cuboid_rotation,
+    beam_t = 1.6, beam_w = 6, overlap = 1.0, lead_in = 30, return_angle = 45, fit = 0.2,
+    ledge_arm = 5, ledge_w = 2, lip_t = 1.6, lip_h = 3
+){
+    $fn = 16;
+    eR        = edge_radius;
+    height    = frustum_height - 2 * eR;
+    zF        = -height / 2;
+    floor_top = zF + eR;
+
+    turned = cuboid_depth > cuboid_width;
+    A  = (turned ? cuboid_depth : cuboid_width) / 2;
+    B  = (turned ? cuboid_width : cuboid_depth) / 2;
+    Ax = A + fit;
+    By = B + fit;
+
+    zB = zF + cuboid_offset_z - 2 * eR;      // component bottom, as for a post rig
+    zT = zB + cuboid_height;
+
+    tip  = fit + overlap;
+    zR0  = zT + fit - fit * _snap_cot(return_angle);
+    zP1  = zR0 + tip * _snap_cot(return_angle);
+    zP2  = zP1 + 0.4;                        // tip flat
+    zTop = zP2 + tip * _snap_cot(lead_in);
+
+    armX   = max(0, min(ledge_arm, A - beam_w / 2 - 1));
+    armY   = max(0, min(ledge_arm, B));
+    lipH   = min(lip_h, cuboid_height);
+    fillet = max(0, min(beam_t, zB - floor_top));
+    corbel = max(0, min(ledge_w, zB - floor_top));   // 45 degrees: as deep as it is tall
+    zBed   = zF - eR;
+
+    yIn  = By;
+    yOut = By + beam_t;
+    hw   = beam_w / 2;
+
+    union() {
+        translate([cuboid_offset_x, cuboid_offset_y, 0])
+        rotate([0, 0, cuboid_rotation + (turned ? 90 : 0)])
+        union() {
+            // Floor bar, under the component from one beam root to the other
+            _snap_prism(-hw, hw, _snap_rect(-(yOut + beam_t), yOut + beam_t, zF - eR, floor_top));
+
+            for (sy = [-1, 1]) scale([1, sy, 1]) {
+                // Beam
+                _snap_prism(-hw, hw, _snap_rect(yIn, yOut, zF - eR, zTop));
+                // Hook
+                _snap_prism(-hw, hw, [[yIn, zR0], [yIn - tip, zP1], [yIn - tip, zP2], [yIn, zTop]]);
+                // Root fillets, inside and out
+                if (fillet > 0)
+                    _snap_prism(-hw, hw, [[yIn, floor_top], [yIn, floor_top + fillet], [yIn - fillet, floor_top]]);
+                _snap_prism(-hw, hw, [[yOut, floor_top], [yOut + beam_t, floor_top], [yOut, floor_top + beam_t]]);
+            }
+
+            for (sx = [-1, 1]) for (sy = [-1, 1]) scale([sx, sy, 1]) {
+                // Corner walls from the bed: end wall and side wall
+                _snap_box(Ax, Ax + lip_t, By - armY, By + lip_t, zBed, zB + lipH);
+                _snap_box(Ax - armX, Ax + lip_t, By, By + lip_t, zBed, zB + lipH);
+                // 45 degree corbel ledges on their inner faces
+                if (corbel > 0) {
+                    _snap_prism(Ax - armX, Ax, [[By, zB], [By - corbel, zB], [By, zB - corbel]]);
+                    _snap_prism_y(By - armY, By, [[Ax, zB], [Ax - corbel, zB], [Ax, zB - corbel]]);
+                }
+                translate([Ax, By, zF]) sphere(r = eR);
+            }
+
+            // Floor ring through the corner walls
+            ring = [[-Ax, -By], [Ax, -By], [Ax, By], [-Ax, By]];
+            for (i = [0 : 3]) {
+                _local_draw_edge([ring[i][0], ring[i][1], zF],
+                                 [ring[(i + 1) % 4][0], ring[(i + 1) % 4][1], zF], eR);
+            }
+        }
+
+        // Link to the cage's axis
+        if (norm([cuboid_offset_x, cuboid_offset_y]) > 0.001)
+            _local_draw_edge([0, 0, zF], [cuboid_offset_x, cuboid_offset_y, zF], eR);
+    }
+
+    // Translucent reference box (rotated about the rig centre)
+    translate([cuboid_offset_x, cuboid_offset_y, zB + cuboid_height / 2])
+        rotate([0, 0, cuboid_rotation])
+            %cube([cuboid_width, cuboid_depth, cuboid_height], center = true);
+}
+
+function _snap_rect(y0, y1, z0, z1) = [[y0, z0], [y1, z0], [y1, z1], [y0, z1]];
+
+// A (y, z) profile extruded along x from x0 to x1.
+module _snap_prism(x0, x1, yz) {
+    translate([x0, 0, 0]) rotate([90, 0, 90])
+        linear_extrude(height = x1 - x0) polygon(yz);
+}
+
+// An (x, z) profile extruded along y from y0 to y1.
+module _snap_prism_y(y0, y1, xz) {
+    translate([0, y1, 0]) rotate([90, 0, 0])
+        linear_extrude(height = y1 - y0) polygon(xz);
+}
+
+module _snap_box(x0, x1, y0, y1, z0, z1) {
+    if (x1 > x0 && y1 > y0 && z1 > z0)
+        translate([x0, y0, z0]) cube([x1 - x0, y1 - y0, z1 - z0]);
+}

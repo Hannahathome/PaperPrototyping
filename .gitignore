@@ -71,3 +71,8 @@ desktop.ini
 .vscode/
 .idea/
 .claude/
+
+# --- Working plans ----------------------------------------------------------
+# Planning notes kept while a feature is being built. Local working files, not source.
+*_PLAN.md
+**/plans/
