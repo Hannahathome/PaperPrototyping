@@ -507,9 +507,9 @@ style, as dark openings on the textured casing.
 *Hold* on a rig picks how it holds its component: **Posts**, as above, or **Snap-fit**. A
 snap-fit rig clamps the component, so it cannot lift out when the shell is turned over:
 
-- **Corner walls.** An L-shaped wall around each corner stands on the bed and rises 3 mm
-  past the component's bottom, so it cannot slide. A 45° sloped shelf on the inside of each
-  wall is the ledge it rests on. The underside stays open for wires.
+- **Corner walls.** An L-shaped wall around each corner (1.2 mm thick, 4 mm arms) stands on
+  the bed and rises 2 mm past the component's bottom, so it cannot slide. A 45° sloped shelf,
+  1.5 mm deep, on the inside of each wall is the ledge it rests on. The underside stays open for wires.
 - **Two beams**, centred on the component's **long** sides. They spread as it is pushed in
   from above, and their hooks spring back over its top edge. A rig deeper than it is wide
   gets its beams on its X sides instead; equal sides put them on Y.
@@ -535,6 +535,7 @@ Beams 3.0 mm thick (sized automatically)   ·   35.5 mm long   ·   0.36% strain
 | Lead-in angle | The hook's top face, from vertical. Lower makes it easier to push in. |
 | Beam width | Along the component's side. |
 | Allowed strain | 1.2% suits PLA printed upright. PETG takes about 2–3%. |
+| Hook clamp | The hooks' angled undersides meet the component's top edge this far below the top, so the seated component keeps the beams slightly bent and is pressed onto its ledges: no rattle. 0.1 mm by default; raise it if the component still moves. A 90° return face sits flush instead. |
 | Corner lip height | Height of the corner lips above the ledges. |
 
 These are shared by every snap-fit rig on the shape, because they describe the material
@@ -553,7 +554,7 @@ bed, the ledges and beam fillets slope at 45°, and so does the hook's underside
 default return angle. A return angle above 45° is allowed but flagged, because the hook's
 underside then droops without support. The self-test checks every face of every snap part.
 A rig sitting low gets shallower ledges (a 45° slope needs as much height as it reaches in),
-and is flagged when they would be less than 1 mm.
+and is flagged when they would be less than half their full depth.
 
 **Test coupon.** *Export a test coupon for this rig* writes a `.scad` with the selected rig on
 its own, without the cage, three times: fit 0.1, 0.2 and 0.3 mm, left to right. Print it,
@@ -622,7 +623,7 @@ own `.scad`. Scaffolds of connected shapes are not joined into one print.
 strut ring against the shell's own 3D polygon at seven vertex counts, parity with
 FrustumSupport's defaults, the written `.scad` itself, and the Scaffold tab's click targets
 against the rows it drew. Flip `FRAME_SELFTEST` to `true` and run the sketch; it prints a
-pass/fail table and exits. 231 checks at the time of writing, snap-fit rigs among them, including rig cutouts
+pass/fail table and exits. 234 checks at the time of writing, snap-fit rigs among them, including rig cutouts
 projected through the lid and wall frames onto the rig's own face, and the same for cuboids:
 cage corners on the shell's, the `boxCage()` call, cutouts on each wall, and the Cuboid toggle.
 

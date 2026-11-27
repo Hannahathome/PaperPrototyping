@@ -298,12 +298,9 @@ PVector[] rigCutoutQuad3DOnPanel(RigCutoutPlan p, SidePanelBasis b) {
   if (b == null) return null;
   float hs = p.sizeMM / 2;
   float[][] corners = { {-hs, -hs}, {hs, -hs}, {hs, hs}, {-hs, hs} };
-  // A cuboid's panels are each drawn at their own height (edgeSlantH_px), not cylinderH_px,
-  // so v is scaled against that panel's height. Split strips draw them all at panel 0's.
+  // A cuboid's panels are each drawn at their own height (edgeSlantH_px), not cylinderH_px;
+  // sidePanelVScale3D() scales v against that panel's height.
   float vScale = sidePanelVScale3D(b);
-  if (cuboidMode && nSides == 4 && edgeSlantH_px != null && p.panel < edgeSlantH_px.length) {
-    vScale = b.slantPx / edgeSlantH_px[splitStrip ? 0 : p.panel];
-  }
   PVector[] out = new PVector[4];
   for (int k = 0; k < 4; k++) {
     float du = (p.localMM.x + corners[k][0]) * MM_current;

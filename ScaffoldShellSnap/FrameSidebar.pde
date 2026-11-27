@@ -213,6 +213,8 @@ void addSnapRows(ArrayList<FrameRow> rows, ShapeSpec s, FrameSpec f, Rig r) {
     .num(sp.overlap, 0.1, 0.2, 3, "mm"));
   rows.add(new FrameRow(FROW_NUM, "snap_fit", "Fit clearance")
     .num(sp.fit, 0.05, 0, 1, "mm"));
+  rows.add(new FrameRow(FROW_NUM, "snap_clamp", "Hook clamp")
+    .num(sp.clamp, 0.05, 0, 0.5, "mm"));
   rows.add(new FrameRow(FROW_NUM, "snap_return", "Return angle")
     .num(sp.returnDeg, 5, 15, 90, "deg"));
   rows.add(new FrameRow(FROW_NUM, "snap_leadin", "Lead-in angle")
@@ -224,7 +226,8 @@ void addSnapRows(ArrayList<FrameRow> rows, ShapeSpec s, FrameSpec f, Rig r) {
   rows.add(new FrameRow(FROW_NUM, "snap_lip_h", "Corner lip height")
     .num(sp.lipH, 0.5, 0, 20, "mm"));
   rows.add(new FrameRow(FROW_NOTE, "", "")
-    .txt("Return angle 90° locks the component in; lower lets a firm pull take it out. "
+    .txt("Hook clamp presses the component onto its ledges, so it cannot rattle; raise it if it still does. "
+       + "Return angle 90° locks the component in; lower lets a firm pull take it out. "
        + "Allowed strain 1.2% suits PLA printed upright.")
     .colored(color(140)));
   rows.add(new FrameRow(FROW_BUTTON, "snap_coupon", "Export a test coupon for this rig (.scad)"));
@@ -579,6 +582,7 @@ void applyFrameValue(FrameSpec f, FrameRow row, float v) {
   else if (row.id.equals("snap_overlap"))  f.snap.overlap   = v;
   else if (row.id.equals("snap_fit"))      f.snap.fit       = v;
   else if (row.id.equals("snap_return"))   f.snap.returnDeg = v;
+  else if (row.id.equals("snap_clamp"))    f.snap.clamp     = v;
   else if (row.id.equals("snap_leadin"))   f.snap.leadInDeg = v;
   else if (row.id.equals("snap_beam_w"))   f.snap.beamW     = v;
   else if (row.id.equals("snap_strain"))   f.snap.strainPct = v;

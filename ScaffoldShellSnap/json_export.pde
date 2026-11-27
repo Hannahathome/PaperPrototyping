@@ -158,6 +158,7 @@ JSONObject snapRecord(SnapSpec sp) {
   jsonPutExact(o, "return_deg", sp.returnDeg);
   jsonPutExact(o, "fit_mm", sp.fit);
   jsonPutExact(o, "allowed_strain_pct", sp.strainPct);
+  jsonPutExact(o, "hook_clamp_mm", sp.clamp);
   jsonPutExact(o, "ledge_arm_mm", sp.ledgeArm);
   jsonPutExact(o, "ledge_width_mm", sp.ledgeW);
   jsonPutExact(o, "lip_thickness_mm", sp.lipT);
@@ -177,7 +178,7 @@ final String[] RECORD_KEY_ORDER = {
   "frame_top_length_mm", "frame_top_width_mm", "frame_bottom_length_mm", "frame_bottom_width_mm",
   "frame_height_mm",
   "snap_fit", "beam_thickness_min_mm", "beam_thickness_max_mm", "beam_width_mm",
-  "hook_overlap_mm", "lead_in_deg", "return_deg", "fit_mm", "allowed_strain_pct",
+  "hook_overlap_mm", "lead_in_deg", "return_deg", "fit_mm", "hook_clamp_mm", "allowed_strain_pct",
   "ledge_arm_mm", "ledge_width_mm", "lip_thickness_mm", "lip_height_mm",
   "rigs", "preset", "hold", "w", "d", "h", "off_x", "off_y", "off_z", "rotation",
   "cutout_face", "cutout_size"

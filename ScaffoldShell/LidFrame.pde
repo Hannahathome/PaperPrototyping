@@ -22,10 +22,15 @@
 //
 // The BOTTOM face is mirrored (v -> -z). That is not a fudge: a bottom lid is flipped over
 // when it is folded onto the form, so the printed piece presents its mirror image to the
-// outside world. Slit rings drawn on a bottom lid are mirrored to match (see Connection.pde).
+// outside world. (Slit rings are mirrored on every face, for a different reason: the child's
+// lid meets the face printed side to printed side -- see childLidToFaceMM in Connection.pde.)
 //
-// Scope (v1): uniform regular polygons only -- the same scope BasePlate.pde took for its
-// mounting slits. perEdgeMode / cuboidMode / hollowMode lids are rejected by
+// CUBOIDS fit the same frame. drawRectangularLid() puts edge 0 (a length) along the top and
+// turns a quarter per edge, the same phase as a regular 4-gon, and getPolygonVertices() walks
+// the rectangle the same way -- so a cuboid's lid is a regular square with two edge lengths,
+// and only the centroid and the outline need to know (see LidRim below).
+//
+// Scope: uniform regular polygons and cuboids. perEdgeMode / hollowMode lids are rejected by
 // lidFrameAvailable() rather than silently mis-placed.
 
 // ---------------------------------------------------------------------------
@@ -34,13 +39,81 @@
 
 // True when the CURRENT globals describe a lid this frame can address.
 boolean lidFrameAvailable() {
-  return !perEdgeMode && !cuboidMode && !hollowMode && nSides >= 3;
+  if (hollowMode) return false;
+  if (cuboidMode) return nSides == 4;
+  return !perEdgeMode && nSides >= 3;
 }
 
 // Same test against a ShapeSpec, for callers that have not loaded its globals.
 boolean lidFrameAvailable(ShapeSpec s) {
-  if (s == null) return false;
-  return !s.perEdgeMode && !s.cuboidMode && !s.hollowMode && s.nSides >= 3;
+  if (s == null || s.hollowMode) return false;
+  if (s.cuboidMode) return s.nSides == 4;
+  return !s.perEdgeMode && s.nSides >= 3;
+}
+
+// True when the loaded shape's lids are rectangles rather than regular polygons.
+boolean lidIsRect() {
+  return cuboidMode && nSides == 4 && edgeTop_px != null && edgeBot_px != null;
+}
+
+// ---------------------------------------------------------------------------
+// Rims: the outline a lid presents, for regular polygons and rectangles alike
+// ---------------------------------------------------------------------------
+//
+// A regular n-gon and a cuboid's rectangle are both equiangular, so one description covers
+// both: n edges that alternate between length a and length b, with a == b unless it is a
+// rectangle. Edge 0 has length a and sits at (0, -b/2) -- for a regular polygon that is
+// (0, -apothem), the phase the rest of this file uses.
+
+class LidRim {
+  int n;
+  float a, b;   // mm; edges 0, 2, ... are a long, edges 1, 3, ... are b
+  LidRim(int _n, float _a, float _b) { n = max(3, _n); a = _a; b = _b; }
+  boolean isRect() { return n == 4 && abs(a - b) > 1e-4; }
+}
+
+// The rim of one of the loaded shape's lids.
+LidRim lidRim(boolean isTop) {
+  if (lidIsRect()) {
+    float[] e = isTop ? edgeTop_px : edgeBot_px;
+    return new LidRim(4, e[0] / MM_current, e[1] / MM_current);
+  }
+  float e = lidEdgePx(isTop) / MM_current;
+  return new LidRim(nSides, e, e);
+}
+
+// The same for a shape that is not loaded. A cuboid's X and Y are its length and width,
+// which syncEdgesFromPerimeters() puts on edges 0 and 1.
+LidRim lidRim(ShapeSpec s, boolean isTop) {
+  if (s.cuboidMode && s.nSides == 4) {
+    return isTop ? new LidRim(4, s.uiCubTopLen, s.uiCubTopWid)
+                 : new LidRim(4, s.uiCubBotLen, s.uiCubBotWid);
+  }
+  int n = max(3, s.nSides);
+  float e = (isTop ? s.cylinder.x : s.cylinder.y) / n;
+  return new LidRim(n, e, e);
+}
+
+// The rim's vertices in mm about its centre. Same phase as regularPolygonMM(), which it
+// defers to for anything that is not a rectangle.
+PVector[] rimPolygonMM(LidRim r) {
+  if (!r.isRect()) return regularPolygonMM(r.n, r.a, 0);
+  float ha = r.a / 2.0, hb = r.b / 2.0;
+  return new PVector[] {
+    new PVector(-ha, -hb), new PVector(ha, -hb), new PVector(ha, hb), new PVector(-ha, hb)
+  };
+}
+
+// Centre to corner, mm.
+float rimCircumradiusMM(LidRim r) {
+  if (r.isRect()) return sqrt(sq(r.a) + sq(r.b)) / 2.0;
+  return (r.a / 2.0) / sin(PI / (float)r.n);
+}
+
+// Centre to the nearest edge, mm.
+float rimInradiusMM(LidRim r) {
+  if (r.isRect()) return min(r.a, r.b) / 2.0;
+  return (r.a / 2.0) / tan(PI / (float)r.n);
 }
 
 // ---------------------------------------------------------------------------
@@ -66,6 +139,11 @@ float lidCircumradiusPx(boolean isTop) {
 // polygon. (getTopLidCenterMM() in Cutout.pde uses the bbox centre and is therefore
 // slightly off for triangles; this function is the one to trust.)
 PVector lidCentroidInPiecePx(boolean isTop) {
+  // drawRectangularLid() puts the rectangle at (tab, tab), so its centre is half a side on.
+  if (lidIsRect()) {
+    float[] e = isTop ? edgeTop_px : edgeBot_px;
+    return new PVector(tabDepth_px + e[0] / 2.0, tabDepth_px + e[1] / 2.0);
+  }
   float half = lidApothemPx(isTop) + tabDepth_px;
   return new PVector(half, half);
 }
@@ -96,6 +174,7 @@ PVector lidLocalTo3D(PVector localMM, boolean isTop) {
 
 // The lid polygon's own vertices, in LF mm. Vertex angles match getPolygonLidDimensions().
 PVector[] lidPolygonLocalMM(boolean isTop) {
+  if (lidIsRect()) return rimPolygonMM(lidRim(isTop));
   int n = max(3, nSides);
   float r  = lidCircumradiusPx(isTop) / MM_current;
   float aI = TWO_PI / n;

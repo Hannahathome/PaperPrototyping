@@ -13,6 +13,11 @@
 // The return face of the hook is angled (45 degrees by default), so a firm pull takes the
 // component out again. At 90 degrees it would be permanent.
 //
+// CLAMP. The angled return face meets the component's top edge a little BELOW the top
+// (SnapSpec.clamp), so a seated component keeps both beams bent outward by about that much.
+// They press it down onto its ledges and centre it between them, instead of leaving a gap
+// it can rattle in. A flat (90 degree) return face cannot do that and sits flush instead.
+//
 // ---------------------------------------------------------------------------
 // PRINTED WITHOUT SUPPORT
 // ---------------------------------------------------------------------------
@@ -65,11 +70,12 @@ class SnapSpec {
   float leadInDeg = 30;    // lead-in face, from vertical: lower is an easier push
   float returnDeg = 45;    // return face, from vertical: 90 is permanent, lower pulls out easier
   float fit       = 0.2;   // clearance between the component and beams, ledges and lips, per side
+  float clamp     = 0.1;   // how far the return face meets the top edge below the top: preload
   float strainPct = 1.2;   // allowed bending strain: PLA printed upright
-  float ledgeArm  = 5;     // length of each arm of a corner wall
-  float ledgeW    = 2;     // how far a ledge (corbel) reaches under the component
-  float lipT      = 1.6;   // corner wall thickness: it stands from the bed, so not too thin
-  float lipH      = 3;     // how far the corner wall rises past the component's bottom
+  float ledgeArm  = 4;     // length of each arm of a corner wall
+  float ledgeW    = 1.5;   // how far a ledge (corbel) reaches under the component
+  float lipT      = 1.2;   // corner wall thickness: three lines of a 0.4 mm nozzle
+  float lipH      = 2;     // how far the corner wall rises past the component's bottom
 }
 
 // Hook tip flat, between the return and lead-in faces. Not a setting: it only exists so the
@@ -87,6 +93,7 @@ class SnapDims {
   float zF;         // floor bar centre plane (the cage's floor plane)
   float zB, zT;     // component bottom and top
   float zR0;        // return face, at the beam's inner face
+  float clampEff;   // the clamp actually applied: none with a flat return face
   float zP1, zP2;   // hook tip, bottom and top of its flat
   float zHookTop;   // top of the beam and hook
   float tipDepth;   // how far the hook tip reaches in from the beam's inner face
@@ -121,12 +128,13 @@ SnapDims snapDimsFor(SnapSpec sp, Rig r, float eR, float zBottom, float zTop) {
   d.zB = zBottom + r.offZ - eR * 2;
   d.zT = d.zB + r.h;
 
-  // The return face passes through the component's top edge, one fit clearance above it.
-  // It starts at the beam's inner face, a fit clearance outside the edge, so it starts
-  // lower than that by the face's slope.
+  // The return face passes through the component's top edge, `clamp` below the top (see
+  // CLAMP above). It starts at the beam's inner face, a fit clearance outside the edge, so
+  // it starts lower than that by the face's slope. A flat face sits flush with the top.
   d.tipDepth = sp.fit + sp.overlap;
   float cotR = snapCot(sp.returnDeg);
-  d.zR0      = d.zT + sp.fit - sp.fit * cotR;
+  d.clampEff = cotR > 0 ? sp.clamp : 0;
+  d.zR0      = d.zT - d.clampEff - sp.fit * cotR;
   d.zP1      = d.zR0 + d.tipDepth * cotR;
   d.zP2      = d.zP1 + SNAP_TIP_FLAT;
   d.zHookTop = d.zP2 + d.tipDepth * snapCot(sp.leadInDeg);
@@ -399,7 +407,7 @@ void writeSnapCoupon(PrintWriter out, FrameScadParams p, Rig r, SnapSpec sp) {
     out.println("    beam_t = " + scadNum(d.beamT) + ", beam_w = " + scadNum(sp.beamW)
               + ", overlap = " + scadNum(sp.overlap) + ",");
     out.println("    lead_in = " + scadNum(sp.leadInDeg) + ", return_angle = " + scadNum(sp.returnDeg)
-              + ", fit = " + scadNum(SNAP_COUPON_FITS[i]) + ",");
+              + ", fit = " + scadNum(SNAP_COUPON_FITS[i]) + ", clamp = " + scadNum(sp.clamp) + ",");
     out.println("    ledge_arm = " + scadNum(sp.ledgeArm) + ", ledge_w = " + scadNum(sp.ledgeW) + ",");
     out.println("    lip_t = " + scadNum(sp.lipT) + ", lip_h = " + scadNum(sp.lipH) + ");");
   }

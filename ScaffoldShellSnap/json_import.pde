@@ -304,5 +304,6 @@ void applySnapJSON(SnapSpec sp, JSONObject j) {
   sp.ledgeArm  = j.getFloat("ledge_arm_mm", sp.ledgeArm);
   sp.ledgeW    = j.getFloat("ledge_width_mm", sp.ledgeW);
   sp.lipT      = j.getFloat("lip_thickness_mm", sp.lipT);
+  sp.clamp     = j.getFloat("hook_clamp_mm", sp.clamp);
   sp.lipH      = j.getFloat("lip_height_mm", sp.lipH);
 }

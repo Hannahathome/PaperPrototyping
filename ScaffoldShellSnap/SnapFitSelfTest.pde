@@ -4,7 +4,7 @@
 // Run as part of FRAME_SELFTEST (FrameSelfTest.pde). It checks:
 //   1. The beams land on the long sides, centred, for a rig either way round.
 //   2. The hook reaches over the component by the overlap, and its return face meets the
-//      component's top edge one fit clearance above it.
+//      component's top edge `clamp` below the top, so it presses down rather than rattles.
 //   3. The automatic beam thickness keeps within the allowed strain, and clamps.
 //   4. The problems are reported: too short to flex, hooks into the lid, too low.
 //   5. The .scad calls rigSnapFit() with the sized thickness, and the export key changes
@@ -71,9 +71,19 @@ void frameTestSnapFit() {
 
   // --- 2. the hook -----------------------------------------------------------
   ftNear("hook tip reaches overlap + fit in from the beam", d.tipDepth, sp.overlap + sp.fit, 1e-5);
-  // The return face, at the component's edge (fit in from the beam), sits fit above its top.
+  // The return face, at the component's edge (fit in from the beam), sits clamp BELOW its
+  // top: no gap to rattle in, and the beams stay bent by that much.
   float zAtEdge = d.zR0 + sp.fit * snapCot(sp.returnDeg);
-  ftNear("return face meets the top edge one fit above it", zAtEdge, d.zT + sp.fit, 1e-4);
+  ftNear("return face meets the top edge clamp below the top", zAtEdge, d.zT - sp.clamp, 1e-4);
+  ftCheck("so there is no gap above the component", zAtEdge < d.zT, "");
+  sp.returnDeg = 90;
+  SnapDims flat = snapDimsFor(sp, deep, eR, g.zBottom, g.zTop);
+  ftNear("a flat return face sits flush, without a clamp", flat.zR0, flat.zT, 1e-4);
+  sp.returnDeg = 45;
+  sp.clamp = 0.3;
+  ftCheck("a different clamp is a different file",
+          !frameScadKey(s, frameScadParamsFor(s)).equals(ftKeyWithClamp(s, 0.1)), "");
+  sp.clamp = 0.1;
   ftCheck("the hook top is above its tip", d.zHookTop > d.zP2 && d.zP2 > d.zP1, "");
   ftNear("component sits where a post rig puts it", d.zB, g.zBottom + deep.offZ - 2 * eR, 1e-4);
 
@@ -154,7 +164,8 @@ void frameTestSnapFit() {
   applyScaffoldJSON(back, rec);
   ftCheck("the hold mode comes back", back.rigs.size() == 1
           && back.rigs.get(0).holdMode == RIG_HOLD_SNAP, "");
-  ftCheck("the snap settings come back", back.snap.fit == 0.15f && back.snap.returnDeg == 60, "");
+  ftCheck("the snap settings come back", back.snap.fit == 0.15f && back.snap.returnDeg == 60
+          && back.snap.clamp == f.snap.clamp, "");
   JSONObject old = JSONObject.parse(rec.toString());
   old.remove("snap_fit");
   old.getJSONArray("rigs").getJSONObject(0).remove("hold");
@@ -254,4 +265,13 @@ String ftOverhang(FrameGeometry g, float zBed, float zBar) {
     }
   }
   return "";
+}
+
+// The export key for s with its clamp set to c, leaving the clamp as it was.
+String ftKeyWithClamp(ShapeSpec s, float c) {
+  float was = s.frame.snap.clamp;
+  s.frame.snap.clamp = c;
+  String key = frameScadKey(s, frameScadParamsFor(s));
+  s.frame.snap.clamp = was;
+  return key;
 }

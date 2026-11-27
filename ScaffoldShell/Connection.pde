@@ -18,7 +18,9 @@
 // than inside ShapeSpec: saveGlobalsTo/loadGlobalsFrom copy scalars, so storing a
 // connection on both ends would let the two copies drift apart.
 //
-// Scope: uniform regular polygons. Guarded by lidFrameAvailable() / sidePanelFrameAvailable().
+// Scope: uniform regular polygons and cuboids, on either end. Guarded by lidFrameAvailable()
+// / sidePanelFrameAvailable(). A cuboid's mating lid is a rectangle, described by a LidRim
+// (LidFrame.pde) like any other rim, so its footprint and slits come out rectangular.
 
 // ---------------------------------------------------------------------------
 // Face addresses
@@ -173,24 +175,38 @@ boolean wouldCycle(int parentIdx, int childIdx) {
 // Child footprint
 // ---------------------------------------------------------------------------
 
-// Edge length (mm) of the child lid that mates with the parent's face.
-float childMateEdgeMM(Connection c) {
-  if (shapes == null || c.childShapeIdx < 0 || c.childShapeIdx >= shapes.size()) return 0;
-  ShapeSpec ch = shapes.get(c.childShapeIdx);
-  int n = max(3, ch.nSides);
-  // cylinder.x = top perimeter, cylinder.y = bottom perimeter
-  float perim = c.childFlipped ? ch.cylinder.x : ch.cylinder.y;
-  return perim / (float)n;
+// The rim of the child lid that mates with the parent's face. childFlipped means it mates by
+// its top lid.
+LidRim childMateRim(Connection c) {
+  if (shapes == null || c.childShapeIdx < 0 || c.childShapeIdx >= shapes.size()) return new LidRim(3, 0, 0);
+  return lidRim(shapes.get(c.childShapeIdx), c.childFlipped);
 }
 
 int childMateSides(Connection c) {
-  if (shapes == null || c.childShapeIdx < 0 || c.childShapeIdx >= shapes.size()) return 3;
-  return max(3, shapes.get(c.childShapeIdx).nSides);
+  return childMateRim(c).n;
+}
+
+// Where a point of the child's mating lid -- given in that lid's own page frame, mm, about
+// its centre -- lands on the host face, relative to posLocal.
+//
+// The lid meets the face printed side to printed side, so it arrives MIRRORED: the slits on
+// the host have to run the opposite way round from the tabs on the child's own lid piece. A
+// bottom lid is turned over sideways (u -> -u) to fit its prism; a child that mates by its top
+// lid is turned over about x by the 3D pose (v -> -v). Even rims cannot tell the two apart,
+// odd ones can. Then the spin, in the sense applyFaceTransform3D() turns the child: its
+// rotateY(spin) turns face +u toward -v, which is -spin in this frame.
+PVector childLidToFaceMM(Connection c, PVector p) {
+  float x = c.childFlipped ? p.x : -p.x;
+  float y = c.childFlipped ? -p.y : p.y;
+  float a = radians(-c.spinDeg), cs = cos(a), sn = sin(a);
+  return new PVector(x * cs - y * sn, x * sn + y * cs);
 }
 
 // The child's mating footprint in the host face's frame, mm.
 PVector[] childFootprintMM(Connection c) {
-  return regularPolygonMM(childMateSides(c), childMateEdgeMM(c), c.spinDeg);
+  PVector[] rim = rimPolygonMM(childMateRim(c));
+  for (int i = 0; i < rim.length; i++) rim[i] = childLidToFaceMM(c, rim[i]);
+  return rim;
 }
 
 // How far the footprint reaches along the face's v axis. Used by the flush-to-the-fold-line
@@ -214,18 +230,30 @@ float childFootprintHalfVMM(Connection c) {
 //
 // Position does not enter into it. Two identical polygons meet in exactly one way, so such a
 // connection is pinned to the centre (see snapConnection).
+//
+// A rectangle also has to be turned the right way: the child's length along the host's
+// length (spin 0 or 180), or along its width if the two are swapped (spin 90 or 270).
+// Regular rims keep ignoring spin, as they always have.
 
 final float LID_MATCH_TOLERANCE_MM = 0.2;   // paper-scale slop on the edge-length match
+final float LID_MATCH_TOLERANCE_DEG = 0.5;  // and on a rectangle's spin
 
 boolean connectionNeedsNoCut(Connection c) {
   if (c == null || !c.onLid() || shapes == null) return false;
   if (c.parentShapeIdx < 0 || c.parentShapeIdx >= shapes.size()) return false;
   if (c.childShapeIdx  < 0 || c.childShapeIdx  >= shapes.size()) return false;
-  ShapeSpec p = shapes.get(c.parentShapeIdx);
-  int pn = max(3, p.nSides);
-  if (childMateSides(c) != pn) return false;
-  float hostEdgeMM = (c.onTopLid() ? p.cylinder.x : p.cylinder.y) / pn;
-  return abs(childMateEdgeMM(c) - hostEdgeMM) <= LID_MATCH_TOLERANCE_MM;
+  LidRim host  = lidRim(shapes.get(c.parentShapeIdx), c.onTopLid());
+  LidRim child = childMateRim(c);
+  if (child.n != host.n) return false;
+  float tol = LID_MATCH_TOLERANCE_MM;
+  if (!host.isRect() && !child.isRect()) return abs(child.a - host.a) <= tol;
+
+  float s = ((c.spinDeg % 180) + 180) % 180;   // a rectangle repeats every half turn
+  boolean along  = s <= LID_MATCH_TOLERANCE_DEG || s >= 180 - LID_MATCH_TOLERANCE_DEG;
+  boolean across = abs(s - 90) <= LID_MATCH_TOLERANCE_DEG;
+  if (along  && abs(child.a - host.a) <= tol && abs(child.b - host.b) <= tol) return true;
+  if (across && abs(child.a - host.b) <= tol && abs(child.b - host.a) <= tol) return true;
+  return false;
 }
 
 // Does the child's footprint sit entirely inside the parent's face?
@@ -242,7 +270,8 @@ boolean connectionFits(Connection c) {
     host = lidPolygonLocalMM(c.onTopLid());
   } else {
     if (!sidePanelFrameAvailable()) return false;
-    host = sidePanelPolygonLocalMM(SIDE_SLIT_CLEARANCE_MM);
+    if (c.parentFaceIndex < 0 || c.parentFaceIndex >= sidePanelCount()) return false;
+    host = sidePanelPolygonLocalMM(c.parentFaceIndex, SIDE_SLIT_CLEARANCE_MM);
   }
   for (PVector v : childFootprintMM(c)) {
     if (!pointInPoly(host, c.posLocal.x + v.x, c.posLocal.y + v.y)) return false;
@@ -268,25 +297,32 @@ final float CONNECTION_NUDGE_COARSE_MM = 5.0;
 
 // Computed from the ShapeSpec rather than the globals, so the highlight overlay can call it
 // without swapping whose shape is loaded.
-float connectionSnapRadiusMM(int parentShapeIdx, int faceKind) {
+float connectionSnapRadiusMM(int parentShapeIdx, int faceKind, int faceIndex) {
   if (shapes == null || parentShapeIdx < 0 || parentShapeIdx >= shapes.size()) return CONNECTION_SNAP_MIN_MM;
   ShapeSpec p = shapes.get(parentShapeIdx);
-  int n = max(3, p.nSides);
   if (faceIsLid(faceKind)) {
-    float perim = faceIsTopLid(faceKind) ? p.cylinder.x : p.cylinder.y;
-    float apothem = (perim / n / 2.0) / tan(PI / (float)n);
+    float apothem = rimInradiusMM(lidRim(p, faceIsTopLid(faceKind)));
     return max(CONNECTION_SNAP_MIN_MM, apothem * CONNECTION_SNAP_FRACTION);
   }
   // Side panel: half of whichever of its two extents is smaller. The slant height mirrors
-  // the cylinderH_px formula in Param.pde.
+  // the cylinderH_px formula in Param.pde, plus edgeSlantH_px's lean for a cuboid.
+  int n = max(3, p.nSides);
   float tE = p.cylinder.x / n, bE = p.cylinder.y / n;
   float slant = sqrt(sq(p.cylinder.z) + sq(bE - tE));
+  if (p.cuboidMode && p.nSides == 4) {
+    LidRim top = lidRim(p, true), bot = lidRim(p, false);
+    boolean lengthPanel = (faceIndex % 2 == 0);
+    tE = lengthPanel ? top.a : top.b;
+    bE = lengthPanel ? bot.a : bot.b;
+    float lean = lengthPanel ? (top.b - bot.b) / 2.0 : (top.a - bot.a) / 2.0;
+    slant = sqrt(sq(slant) + sq(lean));
+  }
   float half = min((tE + bE) / 4.0, slant / 2.0);
   return max(CONNECTION_SNAP_MIN_MM, half * CONNECTION_SNAP_FRACTION);
 }
 
 float connectionSnapRadiusMM(Connection c) {
-  return connectionSnapRadiusMM(c.parentShapeIdx, c.parentFaceKind);
+  return connectionSnapRadiusMM(c.parentShapeIdx, c.parentFaceKind, c.parentFaceIndex);
 }
 
 // The v positions a side connection snaps to: the panel's middle, and flush against each
@@ -294,7 +330,8 @@ float connectionSnapRadiusMM(Connection c) {
 // for the panel to offer a flush position.
 float[] sideSnapTargetsV(Connection c) {
   if (!sidePanelFrameAvailable()) return new float[]{ 0 };
-  float halfH = sidePanelHeightPx() / 2.0 / MM_current;
+  if (c.parentFaceIndex < 0 || c.parentFaceIndex >= sidePanelCount()) return new float[]{ 0 };
+  float halfH = sidePanelHeightPx(c.parentFaceIndex) / 2.0 / MM_current;
   float reach = childFootprintHalfVMM(c) + SIDE_SLIT_CLEARANCE_MM;
   float flush = halfH - reach;
   if (flush <= 0.01) return new float[]{ 0 };
@@ -366,12 +403,12 @@ int addConnection(int parentIdx, int childIdx, int faceKind, int faceIndex, PVec
   ShapeSpec p = shapes.get(parentIdx);
   if (faceIsLid(faceKind)) {
     if (!lidFrameAvailable(p)) {
-      println("[Connection] Rejected: parent shape " + parentIdx + " is per-edge/cuboid/hollow (lids not supported)");
+      println("[Connection] Rejected: parent shape " + parentIdx + " is per-edge/hollow (lids not supported)");
       return -1;
     }
   } else {
     if (!sidePanelFrameAvailable(p)) {
-      println("[Connection] Rejected: parent shape " + parentIdx + " is per-edge/cuboid/hollow/kresling (walls not supported)");
+      println("[Connection] Rejected: parent shape " + parentIdx + " is per-edge/hollow/kresling (walls not supported)");
       return -1;
     }
     if (faceIndex < 0 || faceIndex >= max(3, p.nSides)) {
@@ -452,29 +489,49 @@ void clampConnectionsToPanelCount(int shapeIdx, int nPanels) {
 // The cuts: slit rings
 // ---------------------------------------------------------------------------
 
-// Emits the slit ring for one connection, centred at the current origin.
-// Style is set by the caller. `mirror` is applied AFTER the spin, not before — a mirror and
-// a rotation do not commute, and swapping them would send the spin the wrong way round on
-// a mirrored face.
-void drawOneConnectionSlitRing(Connection c, boolean mirror) {
-  int   n      = childMateSides(c);
-  float edgePx = childMateEdgeMM(c) * MM_current;
-  if (edgePx <= 0) return;
+// Emits the slit ring for one connection, centred at the current origin. The ring is the
+// child's own tab bases carried onto the face by childLidToFaceMM(), so the mirror goes on
+// AFTER the spin in matrix order (applied to the ring first) — a mirror and a rotation do not
+// commute. Every face's frame already agrees with the 3D view, so which face hosts the ring
+// makes no difference here. Style is set by the caller.
+void drawOneConnectionSlitRing(Connection c) {
+  LidRim rim = childMateRim(c);
+  if (rim.a <= 0 || rim.b <= 0) return;
   pushMatrix();
-  rotate(radians(c.spinDeg));
-  if (mirror) scale(1, -1);
-  // tabInset = edge/4 mirrors tabInset_bot_px, exactly as BasePlate.pde does for its
-  // second shape's slit pattern.
-  drawBaseSlits(n, edgePx, edgePx / 4.0);
+  rotate(radians(-c.spinDeg));
+  if (c.childFlipped) scale(1, -1);
+  else                scale(-1, 1);
+  if (rim.isRect()) {
+    drawRectSlits(rim.a * MM_current, rim.b * MM_current);
+  } else {
+    // tabInset = edge/4 mirrors tabInset_bot_px, exactly as BasePlate.pde does for its
+    // second shape's slit pattern.
+    float edgePx = rim.a * MM_current;
+    drawBaseSlits(rim.n, edgePx, edgePx / 4.0);
+  }
   popMatrix();
+}
+
+// drawBaseSlits() for a rectangle of a by b px, centred at the current origin: one slit per
+// tab base of drawRectangularLid(), edge 0 (length a) along the top.
+void drawRectSlits(float aPx, float bPx) {
+  for (int i = 0; i < 4; i++) {
+    float edge = (i % 2 == 0) ? aPx : bPx;
+    float dist = (i % 2 == 0) ? bPx : aPx;
+    pushMatrix();
+    rotate(i * HALF_PI);
+    translate(0, -dist / 2.0);              // to the midpoint of edge i
+    line(-edge / 2.0 + TAB_INSET_RATIO * edge * 2, 0, edge / 2.0, 0);
+    popMatrix();
+  }
 }
 
 // Marks a lid-to-lid joint that needs no cut: the shared rim, dashed, plus a centre cross.
 // Preview only — it must never reach the page, or it would print as a guide line on the lid
 // and be mistaken for a cut. Drawn centred at the current origin.
 void drawNoCutMarker(Connection c, int connIdx) {
-  int n = childMateSides(c);
-  float rPx = (childMateEdgeMM(c) * MM_current / 2.0) / sin(PI / (float)n);
+  LidRim rim = childMateRim(c);
+  float rPx = rimCircumradiusMM(rim) * MM_current;
   if (rPx <= 0) return;
 
   pushStyle();
@@ -483,12 +540,11 @@ void drawNoCutMarker(Connection c, int connIdx) {
   stroke(sel ? color(255, 0, 0) : color(60, 190, 120));
   strokeWeight((sel ? 2.0 : 1.5) / SCREEN_SCALE);
 
-  float aI = TWO_PI / n;
-  float start = -HALF_PI - aI / 2.0 + radians(c.spinDeg);
+  PVector[] poly = childFootprintMM(c);
   float dash = 2.0 * MM_current, gap = 1.5 * MM_current;
-  for (int i = 0; i < n; i++) {
-    float a0 = start + i * aI, a1 = start + (i + 1) * aI;
-    drawDashedLine(cos(a0) * rPx, sin(a0) * rPx, cos(a1) * rPx, sin(a1) * rPx, dash, gap);
+  for (int i = 0; i < poly.length; i++) {
+    PVector p0 = poly[i], p1 = poly[(i + 1) % poly.length];
+    drawDashedLine(p0.x * MM_current, p0.y * MM_current, p1.x * MM_current, p1.y * MM_current, dash, gap);
   }
   float k = rPx * 0.18;
   line(-k, 0, k, 0);
@@ -553,8 +609,7 @@ int connectionMarkSymbol(Connection c) {
 // slit ring on any size of shape, then held to a range that stays legible without dominating
 // a small lid.
 float connectionMarkRadiusMM(Connection c) {
-  int n = childMateSides(c);
-  float apothem = (childMateEdgeMM(c) / 2.0) / tan(PI / (float)n);
+  float apothem = rimInradiusMM(childMateRim(c));
   return constrain(apothem * 0.42, 2.0, 6.0);
 }
 
@@ -675,10 +730,7 @@ void drawConnectionSlits(boolean isTop) {
       drawNoCutMarker(c, i);
     } else {
       styleConnectionSlits(i, bSavePDF ? true : connectionFits(c));
-      // A bottom lid is flipped over when it is folded on, so its printed face presents the
-      // mirror image outward. Mirror the ring to match, or the asymmetric slits (which start
-      // tabInset*2 in from one end) end up handed the wrong way against the child's tabs.
-      drawOneConnectionSlitRing(c, !isTop);
+      drawOneConnectionSlitRing(c);
     }
     // Names the joint, in the middle of the ring it belongs to. Matters most for a matching
     // rim, where there are no slits to say which piece pairs with which.
@@ -692,8 +744,7 @@ void drawConnectionSlits(boolean isTop) {
 // Call from drawPlan() at the strip origin -- NOT inside the per-half matrices, because the
 // poses already carry the split-strip offsets (see sidePanelPosesPx).
 //
-// No mirroring here, unlike a bottom lid: the strip's printed face is the outside of the
-// prism, the same way round as the top lid.
+// The ring is handed exactly as on a lid -- see drawOneConnectionSlitRing().
 void drawConnectionSlitsOnPanels() {
   if (connections == null || connections.isEmpty()) return;
   if (_drawingShapeIdx < 0) return;
@@ -717,7 +768,7 @@ void drawConnectionSlitsOnPanels() {
     translate(pose.originPx.x, pose.originPx.y);
     rotate(pose.rotRad);
     translate(c.posLocal.x * MM_current, c.posLocal.y * MM_current);
-    drawOneConnectionSlitRing(c, false);
+    drawOneConnectionSlitRing(c);
     drawConnectionPairMark(c);
     popMatrix();
     popStyle();
@@ -791,7 +842,8 @@ PVector faceLocalTo3D(FaceBasis3D b, PVector localMM) {
 // The face outline in face-local mm.
 PVector[] facePolygonLocalMM(int kind, int index) {
   if (faceIsLid(kind)) return lidPolygonLocalMM(faceIsTopLid(kind));
-  return sidePanelPolygonLocalMM();
+  if (index < 0 || index >= sidePanelCount()) return null;
+  return sidePanelPolygonLocalMM(index);
 }
 
 // Applies the transform that stands a child on this face. After this call the child's own
@@ -910,7 +962,7 @@ int pickConnectionOnFace(FaceHit f, PVector localMM) {
   for (int i = connections.size() - 1; i >= 0; i--) {
     Connection c = connections.get(i);
     if (!c.onFace(f.shapeIdx, f.kind, f.index)) continue;
-    float r = (childMateEdgeMM(c) / 2.0) / sin(PI / (float)childMateSides(c));
+    float r = connectionFootprintRadiusMM(c);
     if (dist(localMM.x, localMM.y, c.posLocal.x, c.posLocal.y) <= r) return i;
   }
   return -1;
@@ -1090,9 +1142,9 @@ void paintSnapZone(FaceHit f, float radiusMM, color strokeCol, float ox, float o
 
   loadGlobalsFrom(shapes.get(f.shapeIdx));
   setParams(false);
-  boolean ok = sidePanelFrameAvailable();
-  float halfU = ok ? sidePanelMedianPx() / 2.0 / MM_current : 0;
-  float halfV = ok ? sidePanelHeightPx() / 2.0 / MM_current : 0;
+  boolean ok = sidePanelFrameAvailable() && f.index >= 0 && f.index < sidePanelCount();
+  float halfU = ok ? sidePanelMedianPx(f.index) / 2.0 / MM_current : 0;
+  float halfV = ok ? sidePanelHeightPx(f.index) / 2.0 / MM_current : 0;
   float[] vs  = (ok && onThis != null) ? sideSnapTargetsV(onThis) : new float[]{ 0 };
   _restoreSelectedGlobals();
   if (!ok) return;
@@ -1153,7 +1205,7 @@ void drawFaceHighlights() {
     boolean snapped = (sel != null && selFace == zoneOn &&
                        sel.onFace(zoneOn.shapeIdx, zoneOn.kind, zoneOn.index) &&
                        isConnectionCentred(sel));
-    paintSnapZone(zoneOn, connectionSnapRadiusMM(zoneOn.shapeIdx, zoneOn.kind),
+    paintSnapZone(zoneOn, connectionSnapRadiusMM(zoneOn.shapeIdx, zoneOn.kind, zoneOn.index),
                   snapped ? color(120, 230, 120, 240) : color(255, 255, 255, 130), ox, oy);
   }
 
@@ -1223,7 +1275,7 @@ boolean _shapePressMoved = false;
 
 // Circumradius (mm) of a connection's footprint — the grab radius on the page.
 float connectionFootprintRadiusMM(Connection c) {
-  return (childMateEdgeMM(c) / 2.0) / sin(PI / (float)childMateSides(c));
+  return rimCircumradiusMM(childMateRim(c));
 }
 
 // The connection under a point given in the selected shape's pattern mm, or -1.

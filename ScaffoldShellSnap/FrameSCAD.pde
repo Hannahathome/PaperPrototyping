@@ -305,7 +305,7 @@ void writeSnapRig(PrintWriter out, FrameScadParams p, Rig r, SnapSpec sp) {
   out.println("      beam_t = " + scadNum(d.beamT) + ", beam_w = " + scadNum(sp.beamW)
             + ", overlap = " + scadNum(sp.overlap) + ",");
   out.println("      lead_in = " + scadNum(sp.leadInDeg) + ", return_angle = " + scadNum(sp.returnDeg)
-            + ", fit = " + scadNum(sp.fit) + ",");
+            + ", fit = " + scadNum(sp.fit) + ", clamp = " + scadNum(sp.clamp) + ",");
   out.println("      ledge_arm = " + scadNum(sp.ledgeArm) + ", ledge_w = " + scadNum(sp.ledgeW) + ",");
   out.println("      lip_t = " + scadNum(sp.lipT) + ", lip_h = " + scadNum(sp.lipH) + ");");
 }

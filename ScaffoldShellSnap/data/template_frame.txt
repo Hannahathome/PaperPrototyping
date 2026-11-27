@@ -171,6 +171,8 @@ module rigSupport(
 // Rig-local space: x along the long side, y across it. A rig deeper than it is wide is
 // turned 90 degrees so the beams still land on the long sides.
 // Angles are from vertical: return = 90 is permanent, lower pulls out more easily.
+// clamp: an angled return face meets the component's top edge this far below the top, so
+// the seated component keeps the beams slightly bent and is pressed onto its ledges.
 function _snap_cot(a) = a >= 89.9 ? 0 : 1 / tan(max(a, 1));
 
 module rigSnapFit(
@@ -178,7 +180,8 @@ module rigSnapFit(
     cuboid_width, cuboid_depth, cuboid_height,
     cuboid_offset_x, cuboid_offset_y, cuboid_offset_z, cuboid_rotation,
     beam_t = 1.6, beam_w = 6, overlap = 1.0, lead_in = 30, return_angle = 45, fit = 0.2,
-    ledge_arm = 5, ledge_w = 2, lip_t = 1.6, lip_h = 3
+    clamp = 0.1,
+    ledge_arm = 4, ledge_w = 1.5, lip_t = 1.2, lip_h = 2
 ){
     $fn = 16;
     eR        = edge_radius;
@@ -196,7 +199,8 @@ module rigSnapFit(
     zT = zB + cuboid_height;
 
     tip  = fit + overlap;
-    zR0  = zT + fit - fit * _snap_cot(return_angle);
+    clamp_eff = _snap_cot(return_angle) > 0 ? clamp : 0;   // a flat face sits flush
+    zR0  = zT - clamp_eff - fit * _snap_cot(return_angle);
     zP1  = zR0 + tip * _snap_cot(return_angle);
     zP2  = zP1 + 0.4;                        // tip flat
     zTop = zP2 + tip * _snap_cot(lead_in);

@@ -438,8 +438,9 @@ void drawPlan(boolean img) {
     int nEdges = min(edgeTop_px.length, edgeBot_px.length);
     float hPxPerEdge = cuboidMode && edgeSlantH_px != null ? edgeSlantH_px[0] : cylinderH_px;
 
-    // Scaffold rig cutouts in a cuboid's walls: first in the cut file, on top elsewhere, as
-    // in the uniform strip below.
+    // Connection slits and scaffold rig cutouts in a cuboid's walls: first in the cut file,
+    // on top elsewhere, as in the uniform strip below.
+    if (bExportingCutFile) drawConnectionSlitsOnPanels();
     if (bExportingCutFile) drawRigCutoutsOnPanels();
 
     if (splitStrip && nEdges >= 4) {
@@ -512,6 +513,7 @@ void drawPlan(boolean img) {
     if (!bExportingCutFile) drawRigCutoutsOnPanels();
 
     // Use actual strip height to prevent overlap
+    if (!bExportingCutFile) drawConnectionSlitsOnPanels();
     float stripHeight = getStripHeight();
     // When split, lids need to be below both halves
     if (splitStrip && nEdges >= 4) {
@@ -549,6 +551,9 @@ void drawPlan(boolean img) {
       drawRectangularLid(botLidW, botLidD, neckDepth_px2, tabInset_bot_px, arrowheadFlare_bot_px);
       popMatrix();
       popMatrix();
+      // Mounting slits for any shape connected to this face — cut before the lid outline.
+      drawConnectionSlits(false);
+      drawChildMateMarks(false);
 
       // Top lid (offset to the right)
       pushMatrix();
@@ -569,8 +574,10 @@ void drawPlan(boolean img) {
       drawRigCutoutsOnTopLid();
       drawRectangularLid(topLidW, topLidD, neckDepth_px2, tabInset_top_px, arrowheadFlare_top_px);
       popMatrix();
+      drawConnectionSlits(true);
       
       // Marker on top lid
+      drawChildMateMarks(true);
       if (markersEnabled && m != null && img) {
         float centerX = topDimCub.x / 2.0;
         float centerY = topDimCub.y / 2.0;
