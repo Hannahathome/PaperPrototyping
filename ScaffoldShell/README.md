@@ -418,12 +418,16 @@ ArUco markers for tracked prototypes. Everything that controls them is on
 
 | Setting | What it does |
 |---|---|
-| Enable markers | Turns marker placement on. The marker atlas is loaded the first time this is switched on, not at startup. |
+| Top lid markers, Bottom lid markers | Which lids of the selected shape carry markers: either, both, or neither. Set per shape; a shape with neither is untracked. The marker atlas is loaded the first time one is ticked, not at startup. |
 | Start ID | First ArUco ID for the selected shape. Stored per shape. |
 | Marker size (mm) | Printed size. Detection depends on this being dimensionally accurate — never scale the artwork separately. |
 | Markers per side | Tiles an N x N grid onto each lid, for shapes large enough that one marker is small in frame. |
-| Auto IDs | Numbers every shape and every repeat in sequence, instead of each shape starting at its own Start ID. |
-| Drag to place | Place markers by hand on the flat pattern instead of auto-placing them. |
+| Auto IDs | Numbers every shape and every repeat in sequence, instead of each shape starting at its own Start ID. Untracked shapes take no IDs. |
+| Drag to place | Place markers by hand on the flat pattern instead of auto-placing them. Each lid keeps its own layout. |
+
+A shape with markers on both lids numbers its top lid first: with one marker per lid, the top
+lid gets the Start ID and the bottom lid the next one. Each copy of a shape takes the next
+block, top then bottom. The marker grid turns with its lid when the lid is rotated.
 
 These used to be split between the bottom bar and this tab, as two sets of controls kept in
 step by a sync function. There is now one set, here.

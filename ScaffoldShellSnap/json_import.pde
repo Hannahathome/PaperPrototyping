@@ -13,6 +13,7 @@
 //   height     (float)  — shape height in mm. Default: 30
 //   label      (string) — optional display name. Default: ""
 //   marker_id  (int)    — aruco start index for rep 0. Default: 48
+//   markers    (string) — lids that carry markers: none, top, bottom or both. Default: none
 //
 // A dimensions file from an export (json_export.pde) is this array with more fields. When it
 // gives top_perimeter_mm, those perimeters are used instead of diameter, and its scaffold and
@@ -191,6 +192,7 @@ ShapeSpec buildShapeFromJSON(JSONObject e) {
   float  ht       = max(1, e.getFloat("height", 30));
   String lbl      = e.isNull("label")     ? ""  : e.getString("label", "");
   int    markerId = e.getInt("marker_id", 48);
+  int    markerSet = markerLidsFromName(e.getString("markers", "none"));
 
   // Set UI globals — mirror of what applyToModel() reads
   uiSides  = sides;
@@ -243,6 +245,8 @@ ShapeSpec buildShapeFromJSON(JSONObject e) {
   // Set fields that have no global equivalent
   s.label            = lbl;
   s.markerStartIndex = markerId;
+  s.markerLids       = markerSet;
+  if (markerSet != 0 && m == null) initMarkers("aruco1024_px.png");
   s.nRep             = 1;
   s.repPositions     = null;
   s.repPages         = new int[] { currentPage };
@@ -300,10 +304,10 @@ void applySnapJSON(SnapSpec sp, JSONObject j) {
   sp.leadInDeg = j.getFloat("lead_in_deg", sp.leadInDeg);
   sp.returnDeg = j.getFloat("return_deg", sp.returnDeg);
   sp.fit       = j.getFloat("fit_mm", sp.fit);
+  sp.clamp     = j.getFloat("hook_clamp_mm", sp.clamp);
   sp.strainPct = j.getFloat("allowed_strain_pct", sp.strainPct);
   sp.ledgeArm  = j.getFloat("ledge_arm_mm", sp.ledgeArm);
   sp.ledgeW    = j.getFloat("ledge_width_mm", sp.ledgeW);
   sp.lipT      = j.getFloat("lip_thickness_mm", sp.lipT);
-  sp.clamp     = j.getFloat("hook_clamp_mm", sp.clamp);
   sp.lipH      = j.getFloat("lip_height_mm", sp.lipH);
 }

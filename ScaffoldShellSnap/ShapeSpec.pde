@@ -64,6 +64,7 @@ class ShapeSpec {
 
   // --- Markers ---
   int markerStartIndex;  // aruco start ID for rep 0 of this shape
+  int markerLids;        // lids with markers: MARKER_LID_TOP | MARKER_LID_BOT; 0 = untracked
 
   // --- Label ---
   String label;          // optional display name (from JSON import)
@@ -162,6 +163,7 @@ class ShapeSpec {
     perPanelEnabled  = null;
 
     markerStartIndex = 48;
+    markerLids       = 0;
     label            = "";
     shapeColor       = color(255);
     fillColorEnabled = false;
@@ -277,6 +279,7 @@ void saveGlobalsTo(ShapeSpec s) {
 
   // Markers
   s.markerStartIndex = Start_Index;
+  s.markerLids       = markerLids;
 
   // Solid fill color
   s.shapeColor       = shapeColor;
@@ -382,6 +385,7 @@ void loadGlobalsFrom(ShapeSpec s) {
 
   // Markers
   Start_Index = s.markerStartIndex;
+  markerLids  = s.markerLids;
 
   // Solid fill color
   shapeColor       = s.shapeColor;

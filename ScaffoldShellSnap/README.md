@@ -431,12 +431,16 @@ ArUco markers for tracked prototypes. Everything that controls them is on
 
 | Setting | What it does |
 |---|---|
-| Enable markers | Turns marker placement on. The marker atlas is loaded the first time this is switched on, not at startup. |
+| Top lid markers, Bottom lid markers | Which lids of the selected shape carry markers: either, both, or neither. Set per shape; a shape with neither is untracked. The marker atlas is loaded the first time one is ticked, not at startup. |
 | Start ID | First ArUco ID for the selected shape. Stored per shape. |
 | Marker size (mm) | Printed size. Detection depends on this being dimensionally accurate — never scale the artwork separately. |
 | Markers per side | Tiles an N x N grid onto each lid, for shapes large enough that one marker is small in frame. |
-| Auto IDs | Numbers every shape and every repeat in sequence, instead of each shape starting at its own Start ID. |
-| Drag to place | Place markers by hand on the flat pattern instead of auto-placing them. |
+| Auto IDs | Numbers every shape and every repeat in sequence, instead of each shape starting at its own Start ID. Untracked shapes take no IDs. |
+| Drag to place | Place markers by hand on the flat pattern instead of auto-placing them. Each lid keeps its own layout. |
+
+A shape with markers on both lids numbers its top lid first: with one marker per lid, the top
+lid gets the Start ID and the bottom lid the next one. Each copy of a shape takes the next
+block, top then bottom. The marker grid turns with its lid when the lid is rotated.
 
 These used to be split between the bottom bar and this tab, as two sets of controls kept in
 step by a sync function. There is now one set, here.
@@ -531,11 +535,11 @@ Beams 3.0 mm thick (sized automatically)   ·   35.5 mm long   ·   0.36% strain
 |---|---|
 | Hook overlap | How far each hook reaches over the component's top edge. More holds harder and bends the beam further. |
 | Fit clearance | Gap between the component and the beams, ledges and lips, per side. Start at 0.2 mm, then use the coupon. |
+| Hook clamp | The hooks' angled undersides meet the component's top edge this far below the top, so the seated component keeps the beams slightly bent and is pressed onto its ledges: no rattle. 0.1 mm by default; raise it if the component still moves. A 90° return face sits flush instead. |
 | Return angle | The hook's underside, from vertical. 90° locks the component in; 45° lets a firm pull take it out. |
 | Lead-in angle | The hook's top face, from vertical. Lower makes it easier to push in. |
 | Beam width | Along the component's side. |
 | Allowed strain | 1.2% suits PLA printed upright. PETG takes about 2–3%. |
-| Hook clamp | The hooks' angled undersides meet the component's top edge this far below the top, so the seated component keeps the beams slightly bent and is pressed onto its ledges: no rattle. 0.1 mm by default; raise it if the component still moves. A 90° return face sits flush instead. |
 | Corner lip height | Height of the corner lips above the ledges. |
 
 These are shared by every snap-fit rig on the shape, because they describe the material

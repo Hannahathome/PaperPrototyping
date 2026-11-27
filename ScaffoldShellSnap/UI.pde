@@ -199,7 +199,8 @@ Toggle tView3D;
 Toggle tShowDistances;   // Distance/dimension overlay toggle (bottom bar)
 
 //--RH-- Fiducial Marker Controls
-Toggle tEnableMarkers;
+Toggle tMarkerTop;          // Markers on the selected shape's top lid
+Toggle tMarkerBot;          // ... and on its bottom lid
 Toggle tAutoMarkerIDs;      // Auto-increment marker IDs across all shapes
 Toggle tMarkerFreePlace;   // Drag markers freely on the lid
 Numberbox m_idNumbox;
@@ -215,7 +216,7 @@ Toggle tFreePlacement;      // Free placement drag toggle
 Button btnResetPlacement;   // Reset free placement to grid
 Textfield tfMarkerID;
 Textfield tfMarkerSize;
-boolean markersEnabled = false;
+int markerLids = 0;   // mirrors selectedShape.markerLids: MARKER_LID_TOP | MARKER_LID_BOT
 boolean autoMarkerIDs  = false;  // When true, IDs are auto-assigned sequentially across all shapes
 //--RH--
 
@@ -1315,16 +1316,9 @@ void initShapeUI() {
   int wantMarkerSize = Marker_Size;
   int wantMarkerGrid = markerGrid;
 
-  tEnableMarkers = cp5__prism.addToggle("enable_markers_toggle")
-    .setPosition(-1000, -1000)
-    .setSize(22, 22)
-    .setLabel("Enable markers")
-    .setColorLabel(color(0))
-    .setValue(false);
-  tEnableMarkers.getCaptionLabel()
-    .setFont(uiFont(12))
-    .align(ControlP5.LEFT, ControlP5.CENTER)
-    .setPaddingX(31);
+  // Which lids of the selected shape carry markers. Neither ticked = the shape is untracked.
+  tMarkerTop = addMarkerLidToggle("marker_top_toggle", "Top lid markers");
+  tMarkerBot = addMarkerLidToggle("marker_bot_toggle", "Bottom lid markers");
   
   m_idNumbox = cp5__prism.addNumberbox("marker_id_start")
     .setPosition(-1000, -1000)
@@ -1961,7 +1955,8 @@ void updateSidebarControlsVisibility() {
     float tx   = SIDEBAR_PADDING;
     float ty   = trackBaseY();
     float numX = tx + TRACK_LABEL_W;          // numbers align in a column, labels to their left
-    trackPlace(tEnableMarkers,   trackVisible, tx,        ty + TRACK_ROW_ENABLE);
+    trackPlace(tMarkerTop,       trackVisible, tx,        ty + TRACK_ROW_ENABLE);
+    trackPlace(tMarkerBot,       trackVisible, numX,      ty + TRACK_ROW_ENABLE);
     trackPlace(m_idNumbox,       trackVisible, numX,      ty + TRACK_ROW_ID);
     trackPlace(tfMarkerID,       trackVisible, numX + 78, ty + TRACK_ROW_ID + 2);
     trackPlace(m_sizeNumbox,     trackVisible, numX,      ty + TRACK_ROW_SIZE);
@@ -2586,9 +2581,12 @@ void controlEvent(ControlEvent e) {
   }
   
   //--RH-- Fiducial Marker Event Handlers
-  if (e.isFrom(tEnableMarkers)) {
-    markersEnabled = tEnableMarkers.getState();
-    if (markersEnabled && m == null) {
+  if (e.isFrom(tMarkerTop) || e.isFrom(tMarkerBot)) {
+    markerLids = (tMarkerTop.getState() ? MARKER_LID_TOP : 0)
+               | (tMarkerBot.getState() ? MARKER_LID_BOT : 0);
+    if (shapes != null && selectedShapeIdx >= 0 && selectedShapeIdx < shapes.size())
+      shapes.get(selectedShapeIdx).markerLids = markerLids;
+    if (markerLids != 0 && m == null) {
       // Lazy load markers when first enabled
       initMarkers("aruco1024_px.png");
     }
@@ -2800,6 +2798,8 @@ void syncUIToSelectedShape() {
     // Marker ID (per-shape)
     if (m_idNumbox != null) m_idNumbox.setValue(_ss.markerStartIndex);
     if (tfMarkerID != null) tfMarkerID.setText(str(_ss.markerStartIndex));
+    if (tMarkerTop != null) tMarkerTop.setState((_ss.markerLids & MARKER_LID_TOP) != 0);
+    if (tMarkerBot != null) tMarkerBot.setState((_ss.markerLids & MARKER_LID_BOT) != 0);
     // Lid offsets
     if (sLidOffsetX != null) sLidOffsetX.setValue(uiLidOffsetX);
     if (sLidOffsetY != null) sLidOffsetY.setValue(uiLidOffsetY);
@@ -2851,6 +2851,21 @@ final float TRACK_ROW_FREE   = 228;
 float trackBaseY() {
   return (sidebar != null ? sidebar.contentY : TOOLBAR_HEIGHT)
        + SIDEBAR_PADDING + 44 + 31 + SIDEBAR_PADDING + 44;
+}
+
+// One of the two marker-lid toggles, built off-screen like the rest of the Tracking stack.
+Toggle addMarkerLidToggle(String name, String label) {
+  Toggle t = cp5__prism.addToggle(name)
+    .setPosition(-1000, -1000)
+    .setSize(22, 22)
+    .setLabel(label)
+    .setColorLabel(color(0))
+    .setValue(false);
+  t.getCaptionLabel()
+    .setFont(uiFont(12))
+    .align(ControlP5.LEFT, ControlP5.CENTER)
+    .setPaddingX(31);
+  return t;
 }
 
 // Show a Tracking control at (x, y), or park it off-screen when the tab is not open.

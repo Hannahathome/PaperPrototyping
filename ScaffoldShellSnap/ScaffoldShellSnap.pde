@@ -24,8 +24,10 @@ int markerGrid = 1;     // markers per side (NxN grid) — >1 tiles multiple mar
 // Free-placement of markers: per-marker CENTRE offset (mm) from the lid centre. Initialised
 // to the grid layout; the user can drag each marker when markerFreePlace is on.
 ArrayList<PVector> markerOffsets = new ArrayList<PVector>();
+ArrayList<PVector> markerOffsetsBot = new ArrayList<PVector>();   // the same, for the bottom lid
 boolean markerFreePlace = false;
 int draggedMarkerIdx = -1;
+boolean draggedMarkerTop = true;   // which lid's list draggedMarkerIdx indexes
 PVector markerDragOffset = new PVector();
 int nRep = 1;           // Number of template repeats (mirrors selectedShape.nRep)
 boolean freePlacementMode = true;  // Always use free placement for repeat copies
@@ -118,6 +120,7 @@ void setup() {
   if (FRAME_SELFTEST) frameSelfTestRun();  // frame geometry checks, see FrameSelfTest.pde
   if (TEXTURE_SELFTEST) textureSelfTestRun();  // texture state checks, see TextureSelfTest.pde
   if (PAGES_SELFTEST) pagesSelfTestRun();  // page assignment checks, see PagesSelfTest.pde
+  if (MARKER_SELFTEST) markerSelfTestRun();  // marker lid and ID checks, see MarkerSelfTest.pde
 }
 
 void draw() {
@@ -282,8 +285,8 @@ void drawPageView(int page) {
     PVector bbox = _s.cachedBBox;
     
     for (int rep = 0; rep < _s.nRep; rep++) {
-      if (autoMarkerIDs) { Start_Index = _autoIdx; _autoIdx += max(1, markerGrid*markerGrid); }
-      else Start_Index = _s.markerStartIndex + rep;
+      if (autoMarkerIDs) { Start_Index = _autoIdx; _autoIdx += markerIdsPerCopy(_s); }
+      else Start_Index = _s.markerStartIndex + rep * max(1, markerIdsPerCopy(_s));
       if (repPage(_s, rep) != page) continue;  // after the ID, see Pages.pde
       pushMatrix();
       PVector repOff = repOffset(_s, rep, bbox);
@@ -552,6 +555,7 @@ void drawPlan(boolean img) {
       drawConnectionSlits(false);
       drawChildMateMarks(false);
       drawRectangularLid(botLidW, botLidD, neckDepth_px2, tabInset_bot_px, arrowheadFlare_bot_px);
+      drawLidMarkers(false, img);
       popMatrix();
       popMatrix();
 
@@ -575,17 +579,8 @@ void drawPlan(boolean img) {
       drawRigCutoutsOnTopLid();
       drawChildMateMarks(true);
       drawRectangularLid(topLidW, topLidD, neckDepth_px2, tabInset_top_px, arrowheadFlare_top_px);
+      drawLidMarkers(true, img);
       popMatrix();
-      
-      // Marker on top lid
-      if (markersEnabled && m != null && img) {
-        float centerX = topDimCub.x / 2.0;
-        float centerY = topDimCub.y / 2.0;
-        float mkr_size = ((float)Marker_Size * MM);
-        float mkr_actualsize = mkr_size * (9.0 / 7.0);
-        translate(centerX, centerY);   // grid is centred on the lid
-        drawMarkerGrid(mkr_size, mkr_actualsize, Start_Index, Marker_Pos);
-      }
       popMatrix();
     } else {
       // --- VARIABLE POLYGON LIDS (non-cuboid per-edge mode) ---
@@ -607,6 +602,7 @@ void drawPlan(boolean img) {
         drawSolidColorVarLid(edgeBot_px, shapeColor);
       }
       drawPolygonLidVarHollow(edgeBot_px, neckDepth_px2, tabInset_bot_px, arrowheadFlare_bot_px, false);
+      drawLidMarkers(false, img);
       popMatrix();
       popMatrix();
 
@@ -624,6 +620,7 @@ void drawPlan(boolean img) {
         drawSolidColorVarLid(edgeTop_px, shapeColor);
       }
       drawPolygonLidVarHollow(edgeTop_px, neckDepth_px2, tabInset_top_px, arrowheadFlare_top_px, true);
+      drawLidMarkers(true, img);
       popMatrix();
       popMatrix();
     }
@@ -751,6 +748,7 @@ void drawPlan(boolean img) {
     // If THIS shape is a child, the other half of its pairing mark goes on the lid it mates by.
     drawChildMateMarks(false);
     drawPolygonLidHollow(nSides, cellBaseL_px, neckDepth_px2, tabInset_bot_px, arrowheadFlare_bot_px, false);
+    drawLidMarkers(false, img);
     popMatrix();
     
     // Always draw top lid outline
@@ -769,6 +767,7 @@ void drawPlan(boolean img) {
     drawRigCutoutsOnTopLid();
     drawChildMateMarks(true);
     drawPolygonLidHollow(nSides, cellTopL_px, neckDepth_px2, tabInset_top_px, arrowheadFlare_top_px, true);
+    drawLidMarkers(true, img);
     popMatrix();
 
     // Capture the main-piece bboxes (once) for the distance overlay
@@ -803,30 +802,6 @@ void drawPlan(boolean img) {
       _baseDrawnValid = true;
     }
     
-    //--RH-- Draw Fiducial Marker (if enabled, only for PDF printed pages, not SVG cuts)
-    if (markersEnabled && m != null && img) {
-      pushMatrix();
-      translate((uiLidOffsetX + uiTopLidOffsetX) * MM_current, lidSpacing + (uiLidOffsetY + uiTopLidOffsetY) * MM_current);
-      translate(lidBaseSize.x, lidBaseSize.y - lidTopSize.y);
-      
-      // Calculate the actual center of the polygon (same as drawPolygonLidHollow)
-      float radius = (cellTopL_px / 2.0) / sin(PI / nSides);
-      float angleIncrement = TWO_PI / nSides;
-      float rectWidth = (radius * cos(angleIncrement/2) + tabDepth_px) * 2;
-      float centerX = rectWidth/2;
-      float centerY = rectWidth/2;
-      
-      translate(centerX, centerY); // Move to center
-      rotate(radians(uiTopLidRotation)); // Apply same rotation as lid
-      translate(-centerX, -centerY); // Move back
-      
-      float mkr_size = ((float)Marker_Size*MM);
-      float mkr_actualsize = mkr_size*(9./7.);
-      translate(centerX, centerY);   // grid is centred on the lid
-      drawMarkerGrid(mkr_size, mkr_actualsize, Start_Index, Marker_Pos);
-      popMatrix();
-    }
-    //--RH--
   }
   
   popMatrix();     //

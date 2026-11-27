@@ -71,6 +71,7 @@ JSONObject shapeRecord(FrameExportEntry e) {
   o.setInt("sides", s.nSides);
   o.setInt("copies", s.nRep);
   o.setInt("marker_id", s.markerStartIndex);
+  o.setString("markers", markerLidsName(s.markerLids));
   if (s.fillColorEnabled) o.setString("color", "#" + hex(s.shapeColor, 6));
 
   jsonPutExact(o, "height", s.cylinder.z);
@@ -157,8 +158,8 @@ JSONObject snapRecord(SnapSpec sp) {
   jsonPutExact(o, "lead_in_deg", sp.leadInDeg);
   jsonPutExact(o, "return_deg", sp.returnDeg);
   jsonPutExact(o, "fit_mm", sp.fit);
-  jsonPutExact(o, "allowed_strain_pct", sp.strainPct);
   jsonPutExact(o, "hook_clamp_mm", sp.clamp);
+  jsonPutExact(o, "allowed_strain_pct", sp.strainPct);
   jsonPutExact(o, "ledge_arm_mm", sp.ledgeArm);
   jsonPutExact(o, "ledge_width_mm", sp.ledgeW);
   jsonPutExact(o, "lip_thickness_mm", sp.lipT);
@@ -172,7 +173,7 @@ final String[] RECORD_KEY_ORDER = {
   "name", "label", "type", "sides", "copies",
   "height", "diameter", "top_perimeter_mm", "bottom_perimeter_mm", "top_side_mm", "bottom_side_mm",
   "wall_thickness_mm", "cuboid_mm", "top_length", "top_width", "bottom_length", "bottom_width",
-  "edges_mm", "top", "bottom", "tab_depth_mm", "flap_depth_mm", "marker_id", "color",
+  "edges_mm", "top", "bottom", "tab_depth_mm", "flap_depth_mm", "marker_id", "markers", "color",
   "scaffold", "export", "strut_radius_mm", "clearance_mm", "wall_flap_length_mm", "dual_struts",
   "strut_spacing_mm", "frame_top_radius_mm", "frame_bottom_radius_mm",
   "frame_top_length_mm", "frame_top_width_mm", "frame_bottom_length_mm", "frame_bottom_width_mm",

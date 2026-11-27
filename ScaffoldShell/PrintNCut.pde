@@ -153,8 +153,8 @@ void drawPageTemplates(int page, boolean cut) {
     _drawingShapeIdx = si;   // tells drawConnectionSlits() whose lid it is drawing
     PVector bbox = getTemplateBBox();
     for (int rep = 0; rep < s.nRep; rep++) {
-      if (autoMarkerIDs) { Start_Index = autoIdx; autoIdx += max(1, markerGrid*markerGrid); }
-      else Start_Index = s.markerStartIndex + rep;
+      if (autoMarkerIDs) { Start_Index = autoIdx; autoIdx += markerIdsPerCopy(s); }
+      else Start_Index = s.markerStartIndex + rep * max(1, markerIdsPerCopy(s));
       if (repPage(s, rep) != page) continue;  // after the ID, see Pages.pde
       pushMatrix();
       PVector repOff = repOffset(s, rep, bbox);

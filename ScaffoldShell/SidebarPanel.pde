@@ -565,7 +565,7 @@ class SidebarPanel {
 
     fill(120);
     uiText(10);
-    text("Fiducial markers for tracked prototypes. Printed size has to be exact —", sx, sy + 15);
+    text("Markers for tracked prototypes, set per shape. Printed size must be exact —", sx, sy + 15);
     text("never scale the artwork independently of the shape.", sx, sy + 27);
 
     // Labels for the numeric rows, vertically centred on their 22px-high controls.
@@ -580,6 +580,7 @@ class SidebarPanel {
     fill(140);
     uiText(10);
     textAlign(LEFT, TOP);
+    text("which lids of the selected shape carry markers", sx, ty + TRACK_ROW_ENABLE + 25);
     text("first ID of the selected shape", sx, ty + TRACK_ROW_ID   + 25);
     text("printed exactly at this size", sx, ty + TRACK_ROW_SIZE + 25);
     text("N x N markers tiled onto each lid", sx, ty + TRACK_ROW_GRID + 25);

@@ -86,31 +86,31 @@ void drawMarker(int marker_id, int marker_size, int marker_pos) {
   popStyle();
 }
 
-// Rebuilds markerOffsets to a centred gridN x gridN layout (CENTRE offsets in mm from the
+// Rebuilds a lid's offsets to a centred gridN x gridN layout (CENTRE offsets in mm from the
 // lid centre) ONLY when the marker count changed — so free-placed positions are preserved
 // unless the grid size changes.
-void ensureMarkerOffsets() {
+void ensureMarkerOffsets(ArrayList<PVector> offs) {
   int gridN = max(1, markerGrid);
   int count = gridN * gridN;
-  if (markerOffsets.size() == count) return;
-  markerOffsets.clear();
+  if (offs.size() == count) return;
+  offs.clear();
   float mkrActualMM = Marker_Size * (9.0 / 7.0);
   float gap  = mkrActualMM * 0.2;
   float cell = mkrActualMM + gap;
   float total = gridN * mkrActualMM + (gridN - 1) * gap;
   for (int r = 0; r < gridN; r++)
     for (int c = 0; c < gridN; c++)
-      markerOffsets.add(new PVector(-total / 2.0 + c * cell + mkrActualMM / 2.0,
-                                    -total / 2.0 + r * cell + mkrActualMM / 2.0));
+      offs.add(new PVector(-total / 2.0 + c * cell + mkrActualMM / 2.0,
+                           -total / 2.0 + r * cell + mkrActualMM / 2.0));
 }
 
 // Draws all markers at their stored CENTRE offsets (from the lid centre), each with a unique
 // sequential ID from startId. The caller has already translated to the lid centre.
-void drawMarkerGrid(float mkrSizePx, float mkrActualPx, int startId, int pos) {
-  ensureMarkerOffsets();
+void drawMarkerGrid(float mkrSizePx, float mkrActualPx, int startId, int pos, ArrayList<PVector> offs) {
+  ensureMarkerOffsets(offs);
   int id = startId;
-  for (int i = 0; i < markerOffsets.size(); i++) {
-    PVector off = markerOffsets.get(i);
+  for (int i = 0; i < offs.size(); i++) {
+    PVector off = offs.get(i);
     pushMatrix();
     translate(off.x * MM_current - mkrActualPx / 2.0, off.y * MM_current - mkrActualPx / 2.0);
     drawMarker(id, (int) mkrSizePx, pos);
@@ -7341,3 +7341,147 @@ void initMarkerData_768_1023() {
 }
 
 //--RH--
+
+// ---------------------------------------------------------------------------
+// Which lids carry markers
+// ---------------------------------------------------------------------------
+//
+// Set per shape (ShapeSpec.markerLids, mirrored in the global markerLids while a shape is
+// loaded): the top lid, the bottom lid, both, or neither. A shape with neither is untracked
+// and takes no IDs. IDs run top lid first: a copy's top grid starts at Start_Index and its
+// bottom grid follows straight after.
+
+final int MARKER_LID_TOP = 1;
+final int MARKER_LID_BOT = 2;
+
+int markerLidFlag(boolean isTop) { return isTop ? MARKER_LID_TOP : MARKER_LID_BOT; }
+
+int markerLidCount(int lids) {
+  return ((lids & MARKER_LID_TOP) != 0 ? 1 : 0) + ((lids & MARKER_LID_BOT) != 0 ? 1 : 0);
+}
+
+// IDs one copy of a shape uses. 0 for an untracked shape, so it takes nothing from the
+// Auto IDs sequence.
+int markerIdsPerCopy(ShapeSpec s) {
+  int grid = max(1, markerGrid);
+  return markerLidCount(s.markerLids) * grid * grid;
+}
+
+// The JSON spelling: "none", "top", "bottom" or "both".
+String markerLidsName(int lids) {
+  if (lids == (MARKER_LID_TOP | MARKER_LID_BOT)) return "both";
+  if (lids == MARKER_LID_TOP) return "top";
+  if (lids == MARKER_LID_BOT) return "bottom";
+  return "none";
+}
+
+int markerLidsFromName(String name) {
+  if (name == null) return 0;
+  name = name.trim().toLowerCase();
+  if (name.equals("both"))   return MARKER_LID_TOP | MARKER_LID_BOT;
+  if (name.equals("top"))    return MARKER_LID_TOP;
+  if (name.equals("bottom")) return MARKER_LID_BOT;
+  return 0;
+}
+
+// Each lid keeps its own hand-placed layout.
+ArrayList<PVector> markerOffsetsFor(boolean isTop) {
+  return isTop ? markerOffsets : markerOffsetsBot;
+}
+
+// Where a lid sits in a copy, as drawPlan() places it: drawPlan() translates to t, rotates by
+// deg, translates back by pivot, and draws the lid in that frame with its centre at c.
+// Returned as { t.x, t.y, pivot.x, pivot.y, c.x, c.y, deg }, in px from the copy's origin,
+// for the loaded shape. The drawing and the pointer both read this, so a marker is picked up
+// exactly where it was drawn. Mirrors the three lid branches of drawPlan(); keep them in step.
+float[] lidMarkerFrame(boolean isTop) {
+  boolean perEdge = (perEdgeMode || cuboidMode) && edgeTop_px != null && edgeBot_px != null;
+  int n = perEdge ? min(edgeTop_px.length, edgeBot_px.length) : nSides;
+  float stripH = getStripHeight();
+  if (splitStrip && n >= 4) stripH += stripH + tabDepth_px * 2 + 10 * MM_current;
+
+  PVector bot, top;
+  if (perEdge && cuboidMode) {
+    bot = getRectangularLidDimensions(edgeBot_px[0], edgeBot_px[1], tabDepth_px);
+    top = getRectangularLidDimensions(edgeTop_px[0], edgeTop_px[1], tabDepth_px);
+  } else if (perEdge) {
+    bot = getPolygonLidVarDimensions(edgeBot_px, tabDepth_px);
+    top = getPolygonLidVarDimensions(edgeTop_px, tabDepth_px);
+  } else {
+    bot = getPolygonLidDimensions(nSides, cellBaseL_px, tabDepth_px);
+    top = getPolygonLidDimensions(nSides, cellTopL_px, tabDepth_px);
+  }
+  float lidSpacing = max(stripH * LID_SPACING_MARGIN,
+                         stripH + tabDepth_px + max(0, top.y - bot.y) + 2 * MM_current);
+
+  PVector dim = isTop ? top : bot;
+  float ox = (uiLidOffsetX + (isTop ? uiTopLidOffsetX : uiBotLidOffsetX)) * MM_current;
+  float oy = lidSpacing + (uiLidOffsetY + (isTop ? uiTopLidOffsetY : uiBotLidOffsetY)) * MM_current;
+  if (isTop) {   // the top lid sits right of the bottom one, bottom edges aligned
+    ox += bot.x;
+    oy += bot.y - top.y;
+  }
+
+  float cx, cy;
+  if (perEdge && !cuboidMode) {
+    // A variable polygon is drawn around its own origin, shifted so its bounds start at 0.
+    PVector off = getPolygonLidVarOffset(isTop ? edgeTop_px : edgeBot_px, tabDepth_px);
+    ox += off.x;
+    oy += off.y;
+    cx = 0;
+    cy = 0;
+  } else if (perEdge) {
+    cx = dim.x / 2;
+    cy = dim.y / 2;
+  } else {
+    PVector c = lidCentroidInPiecePx(isTop);   // the centroid; the bbox centre is off for odd n
+    cx = c.x;
+    cy = c.y;
+  }
+  return new float[]{ ox + dim.x / 2, oy + dim.y / 2, dim.x / 2, dim.y / 2, cx, cy,
+                      isTop ? uiTopLidRotation : uiBotLidRotation };
+}
+
+// Centre of a lid's marker grid, in mm from the copy's origin.
+PVector markerLidCentreMM(boolean isTop) {
+  float[] f = lidMarkerFrame(isTop);
+  float a = radians(f[6]);
+  float dx = f[4] - f[2], dy = f[5] - f[3];
+  return new PVector((f[0] + dx * cos(a) - dy * sin(a)) / MM_current,
+                     (f[1] + dx * sin(a) + dy * cos(a)) / MM_current);
+}
+
+// The pointer on one of the selected shape's lids: mm from the marker grid centre, along the
+// lid's own axes, which is the frame markerOffsets are kept in. Measured on the copy Move acts
+// on, so it works wherever that copy sits on the page. null when the selected shape has no
+// copy on the page in view.
+PVector pointerOnMarkerLid(boolean isTop) {
+  ShapeSpec s = shapes.get(selectedShapeIdx);
+  int rep = moveTargetRep();
+  if (rep < 0 || s.cachedBBox == null) return null;
+  PVector mMM = screenToPatternMM(mouseX, mouseY);
+  PVector copy = repOffset(s, rep, s.cachedBBox);
+  float[] f = lidMarkerFrame(isTop);
+  float wx = mMM.x * MM_current - copy.x - f[0];
+  float wy = mMM.y * MM_current - copy.y - f[1];
+  float a = -radians(f[6]);
+  float lx = wx * cos(a) - wy * sin(a) + f[2] - f[4];
+  float ly = wx * sin(a) + wy * cos(a) + f[3] - f[5];
+  return new PVector(lx / MM_current, ly / MM_current);
+}
+
+// Draws the loaded shape's markers on one lid, if it carries them there. Called inside that
+// lid's own matrix in drawPlan(), so the grid turns with the lid. Printed artwork only: img
+// is false for the cut file.
+void drawLidMarkers(boolean isTop, boolean img) {
+  if ((markerLids & markerLidFlag(isTop)) == 0 || m == null || !img) return;
+  int grid = max(1, markerGrid);
+  int startId = Start_Index;
+  if (!isTop && (markerLids & MARKER_LID_TOP) != 0) startId += grid * grid;
+  float[] f = lidMarkerFrame(isTop);
+  float mkr_size = (float) Marker_Size * MM;
+  pushMatrix();
+  translate(f[4], f[5]);   // grid is centred on the lid
+  drawMarkerGrid(mkr_size, mkr_size * (9.0 / 7.0), startId, Marker_Pos, markerOffsetsFor(isTop));
+  popMatrix();
+}
