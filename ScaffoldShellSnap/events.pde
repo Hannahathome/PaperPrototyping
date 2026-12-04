@@ -577,6 +577,8 @@ void mouseReleased() {
   draggedRepIdx   = -1;
   // Reset cutout drag
   draggedCutoutIdx = -1;
+  // Reset a Scaffold tab slider drag
+  frameSliderDragId = null;
   // Reset marker drag
   draggedMarkerIdx = -1;
   // Reset base plate drag
@@ -627,6 +629,9 @@ void mouseDragged() {
     imageCropper.handleMouseDragged();
     return;
   }
+
+  // A Scaffold tab slider being dragged (FrameSidebar.pde).
+  if (handleFrameSliderDrag()) return;
 
   if (ovDragging) {
     dragCopyInOverview();

@@ -548,7 +548,8 @@ void drawPlan(boolean img) {
         pushStyle();
         fill(shapeColor);
         noStroke();
-        rect(tabDepth_px, tabDepth_px, botLidW, botLidD);
+        float lb = textureBleedPx();   // print bleed past the outline (TextureBleed.pde)
+        rect(tabDepth_px - lb, tabDepth_px - lb, botLidW + 2 * lb, botLidD + 2 * lb);
         popStyle();
       }
       // Mounting slits for any shape connected to this face — cut before the lid outline.
@@ -571,7 +572,8 @@ void drawPlan(boolean img) {
         pushStyle();
         fill(shapeColor);
         noStroke();
-        rect(tabDepth_px, tabDepth_px, topLidW, topLidD);
+        float lb = textureBleedPx();   // print bleed past the outline (TextureBleed.pde)
+        rect(tabDepth_px - lb, tabDepth_px - lb, topLidW + 2 * lb, topLidD + 2 * lb);
         popStyle();
       }
       drawConnectionSlits(true);

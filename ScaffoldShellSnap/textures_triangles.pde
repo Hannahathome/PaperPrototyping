@@ -58,11 +58,11 @@ void drawTriangleStripTexture_PerEdge(PGraphics pg, PImage img) {
     float u1px = (uAcc + wAvg[i]) * uScale;
     
     // Column corners in local frame
-    float bleed = textureBleed ? textureBleedMM * MM : 0;
-    float xBL = -bleed, yBL = -bleed;
-    float xBR = b[i] + bleed, yBR = -bleed;
-    float xTL = (b[i] - t[i]) / 2f - bleed, yTL = h + bleed;
-    float xTR = (b[i] - t[i]) / 2f + t[i] + bleed, yTR = h + bleed;
+    // The panel exactly as without bleed; the bleed is its own strip (TextureBleed.pde).
+    float xBL = 0, yBL = 0;
+    float xBR = b[i], yBR = 0;
+    float xTL = (b[i] - t[i]) / 2f, yTL = h;
+    float xTR = (b[i] - t[i]) / 2f + t[i], yTR = h;
     
     // Transform to world space and draw tessellated
     pg.beginShape(TRIANGLES);
@@ -109,6 +109,10 @@ void drawTriangleStripTexture_PerEdge(PGraphics pg, PImage img) {
     }
     
     pg.endShape();
+    // Bleed past the cut edges only: top, bottom, and the strip's two ends.
+    drawPanelBleed(pg, img, T, xBL, yBL, xBR, yBR, xTL, yTL, xTR, yTR,
+                   u0px, u1px, 0, img.height,
+                   i == 0, i == n - 1, true, true);
 
     // Advance transform to next column frame
     if (i < n - 1) {
@@ -163,11 +167,11 @@ void drawTriangleStripTexture_Uniform(PGraphics pg, PImage img, float vFrom, flo
     float u1px = (uAcc + wAvg) * uScale;
     
     // Column corners in local frame
-    float bleed = textureBleed ? textureBleedMM * MM : 0;
-    float xBL = -bleed, yBL = -bleed;
-    float xBR = b + bleed, yBR = -bleed;
-    float xTL = (b - t) / 2f - bleed, yTL = h + bleed;
-    float xTR = (b - t) / 2f + t + bleed, yTR = h + bleed;
+    // The panel exactly as without bleed; the bleed is its own strip (TextureBleed.pde).
+    float xBL = 0, yBL = 0;
+    float xBR = b, yBR = 0;
+    float xTL = (b - t) / 2f, yTL = h;
+    float xTR = (b - t) / 2f + t, yTR = h;
     
     // Transform to world space and draw tessellated
     pg.beginShape(TRIANGLES);
@@ -214,6 +218,10 @@ void drawTriangleStripTexture_Uniform(PGraphics pg, PImage img, float vFrom, flo
     }
     
     pg.endShape();
+    // Bleed past the cut edges only: top, bottom, and the strip's two ends.
+    drawPanelBleed(pg, img, T, xBL, yBL, xBR, yBR, xTL, yTL, xTR, yTR,
+                   u0px, u1px, vFrom * img.height, vTo * img.height,
+                   i == 0, i == n - 1, true, true);
 
     // Uniform advance (same as panels)
     if (i < n - 1) {
@@ -278,11 +286,11 @@ void drawTriangleStripTexture_PerEdge_Range(PGraphics pg, PImage img, int panelS
     float u0px = uAcc * uScale;
     float u1px = (uAcc + wAvg[i]) * uScale;
 
-    float bleed = textureBleed ? textureBleedMM * MM : 0;
-    float xBL = -bleed, yBL = -bleed;
-    float xBR = b[i] + bleed, yBR = -bleed;
-    float xTL = (b[i] - t[i]) / 2f - bleed, yTL = h + bleed;
-    float xTR = (b[i] - t[i]) / 2f + t[i] + bleed, yTR = h + bleed;
+    // The panel exactly as without bleed; the bleed is its own strip (TextureBleed.pde).
+    float xBL = 0, yBL = 0;
+    float xBR = b[i], yBR = 0;
+    float xTL = (b[i] - t[i]) / 2f, yTL = h;
+    float xTR = (b[i] - t[i]) / 2f + t[i], yTR = h;
 
     pg.beginShape(TRIANGLES);
     pg.texture(img);
@@ -322,6 +330,10 @@ void drawTriangleStripTexture_PerEdge_Range(PGraphics pg, PImage img, int panelS
       }
     }
     pg.endShape();
+    // Bleed past the cut edges only: top, bottom, and the strip's two ends.
+    drawPanelBleed(pg, img, T, xBL, yBL, xBR, yBR, xTL, yTL, xTR, yTR,
+                   u0px, u1px, 0, img.height,
+                   i == panelStart, i == min(panelEnd, n) - 1, true, true);
 
     if (i < n - 1) {
       float rot = rotNeeded(t[i], b[i], t[i+1], b[i+1], h);
@@ -381,11 +393,11 @@ void drawTriangleStripTexture_Uniform_Range(PGraphics pg, PImage img, int panelS
     float u0px = (sLeft != null) ? sLeft[i] * img.width : uAcc * uScale;
     float u1px = (sRight != null) ? sRight[i] * img.width : (uAcc + wAvg) * uScale;
 
-    float bleed = textureBleed ? textureBleedMM * MM : 0;
-    float xBL = -bleed, yBL = -bleed;
-    float xBR = b + bleed, yBR = -bleed;
-    float xTL = (b - t) / 2f - bleed, yTL = h + bleed;
-    float xTR = (b - t) / 2f + t + bleed, yTR = h + bleed;
+    // The panel exactly as without bleed; the bleed is its own strip (TextureBleed.pde).
+    float xBL = 0, yBL = 0;
+    float xBR = b, yBR = 0;
+    float xTL = (b - t) / 2f, yTL = h;
+    float xTR = (b - t) / 2f + t, yTR = h;
 
     pg.beginShape(TRIANGLES);
     pg.texture(img);
@@ -425,6 +437,10 @@ void drawTriangleStripTexture_Uniform_Range(PGraphics pg, PImage img, int panelS
       }
     }
     pg.endShape();
+    // Bleed past the cut edges only: top, bottom, and the strip's two ends.
+    drawPanelBleed(pg, img, T, xBL, yBL, xBR, yBR, xTL, yTL, xTR, yTR,
+                   u0px, u1px, vFrom * img.height, vTo * img.height,
+                   i == panelStart, i == min(panelEnd, totalN) - 1, true, true);
 
     if (i < totalN - 1) {
       PVector A_r = new PVector((t - b) / 2f, h);

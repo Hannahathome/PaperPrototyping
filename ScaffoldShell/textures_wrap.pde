@@ -102,6 +102,32 @@ void drawWrapCapToPG(PGraphics pg, boolean isTop, boolean printedMirror) {
         pg.vertex(x01, y01, uv01.x, uv01.y);
       }
     }
+
+    // Bleed past the rim (TextureBleed.pde): the mesh carried on outward by the factor that
+    // puts it the bleed beyond this edge, reading the image back from as far inside it.
+    float bl = textureBleedPx();
+    PVector e = PVector.sub(B, A);
+    float ap = abs(A.x * e.y - A.y * e.x) / max(1e-6, e.mag());
+    if (bl > 0 && ap > 1e-3) {
+      float rOut = 1 + bl / ap;
+      float tIn  = lerp(tPole, tRim, max(0, 1 - bl / ap));
+      for (int arc = 0; arc < density; arc++) {
+        float a0 = (float) arc / density;
+        float a1 = (float) (arc + 1) / density;
+        float ex0 = lerp(A.x, B.x, a0), ey0 = lerp(A.y, B.y, a0);
+        float ex1 = lerp(A.x, B.x, a1), ey1 = lerp(A.y, B.y, a1);
+        float s0 = lerp(sA, sB, a0);
+        float s1 = lerp(sA, sB, a1);
+        PVector uvR0 = wrapUV(s0, tRim, wrapImg), uvR1 = wrapUV(s1, tRim, wrapImg);
+        PVector uvO0 = wrapUV(s0, tIn, wrapImg),  uvO1 = wrapUV(s1, tIn, wrapImg);
+        pg.vertex(ex0, ey0, uvR0.x, uvR0.y);
+        pg.vertex(ex1, ey1, uvR1.x, uvR1.y);
+        pg.vertex(ex1 * rOut, ey1 * rOut, uvO1.x, uvO1.y);
+        pg.vertex(ex0, ey0, uvR0.x, uvR0.y);
+        pg.vertex(ex1 * rOut, ey1 * rOut, uvO1.x, uvO1.y);
+        pg.vertex(ex0 * rOut, ey0 * rOut, uvO0.x, uvO0.y);
+      }
+    }
   }
 
   pg.endShape();

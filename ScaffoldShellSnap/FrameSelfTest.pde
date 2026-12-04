@@ -44,6 +44,7 @@ void frameSelfTestRun() {
   frameTestDimensionRecord();
   frameTestCuboids();
   frameTestSnapFit();
+  frameTestTextureBleed();
   println("[FRAME SELFTEST] " + (_ftChecks - _ftFails) + "/" + _ftChecks + " passed"
         + (_ftFails == 0 ? "" : "   <-- " + _ftFails + " FAILED"));
   exit();
@@ -369,6 +370,41 @@ void frameTestTabInteraction() {
   frameScrollY = 0;
   frameTestSnapTab(f);
   frameScrollY = 0;
+
+  // --- placement sliders ------------------------------------------------------
+  // A press on the track sets the value where it lands, and dragging carries on from there.
+  FrameRow offX = null;
+  for (FrameRow row : frameRows()) if (row.id.equals("rig_3")) offX = row;
+  ftCheck("rig offset X is a slider", offX != null && offX.kind == FROW_SLIDER, "");
+  if (offX != null && offX.kind == FROW_SLIDER && f.selectedRig() != null) {
+    float[] tr = frameSliderTrackRect(offX);
+    float want = offX.sLo + 0.75 * (offX.sHi - offX.sLo);
+    clickAt(tr[0] + 0.75 * tr[2], tr[1] + tr[3] / 2);
+    ftNear("a press on the slider sets offset X", f.selectedRig().offX, want, 0.5);
+    mouseX = int(tr[0] + 0.25 * tr[2]);
+    handleFrameSliderDrag();
+    ftNear("dragging it moves offset X", f.selectedRig().offX,
+           offX.sLo + 0.25 * (offX.sHi - offX.sLo), 0.5);
+    ftCheck("it snaps to half millimetres", abs(f.selectedRig().offX * 2 - round(f.selectedRig().offX * 2)) < 1e-4, "");
+    mouseReleased();
+    ftCheck("letting go ends the drag", frameSliderDragId == null, "");
+    float held = f.selectedRig().offX;
+    ftCheck("its + still steps 0.5 mm", ftClickRow("rig_3", +1) && abs(f.selectedRig().offX - held - 0.5) < 1e-4, "");
+  }
+}
+
+// Texture bleed: mirrored past the edge, nothing when it is off (TextureBleed.pde).
+void frameTestTextureBleed() {
+  println(" texture bleed");
+  boolean real = textureBleed;
+  ftNear("bleed: 1 mm outside reads 1 mm inside, at 0", bleedMirror01(-0.1), 0.1, 1e-6);
+  ftNear("bleed: and at 1", bleedMirror01(1.1), 0.9, 1e-6);
+  ftNear("bleed: inside is left alone", bleedMirror01(0.4), 0.4, 1e-6);
+  textureBleed = false;
+  ftCheck("bleed: off means no margin", textureBleedPx() == 0, "");
+  textureBleed = true;
+  ftNear("bleed: on means 3 mm", textureBleedPx() / MM_current, 3, 1e-4);
+  textureBleed = real;
 }
 
 // Clicks a row by id: dir 0 hits the row itself (toggle / button), +1 / -1 the step buttons.
