@@ -48,8 +48,14 @@ String[] RIG_CUT_FACE_NAMES = {
   "None", "Top", "Front (+Y)", "Back (−Y)", "Right (+X)", "Left (−X)"
 };
 
-// Rig.cutoutSize: 0 picks the largest preset that fits the face, else a fixed preset.
-String[] RIG_CUT_SIZE_NAMES = { "Auto", "16 mm", "50 mm" };
+// Rig.cutoutSize: 0 = Auto (see rigCutoutSize()), else a fixed square from RIG_CUT_SIZE_MM.
+// 40 and 45 mm are for an M5Stack screen, whose window can be a bit smaller than 50 mm. The
+// JSON stores the name, not the index, so sizes can be added in order. Custom sizes and
+// circles are on the Cutouts tab (Cutout.pde), not here.
+String[] RIG_CUT_SIZE_NAMES = { "Auto", "16 mm", "40 mm", "45 mm", "50 mm" };
+float[]  RIG_CUT_SIZE_MM    = { 0, CUTOUT_SIZE_SMALL, 40, 45, CUTOUT_SIZE_LARGE };
+final int RIG_CUT_SIZE_16 = 1;
+final int RIG_CUT_SIZE_50 = 4;
 
 // How close a face has to come to the paper to count as touching it: one strut radius plus
 // this much.
@@ -219,8 +225,7 @@ String rigCutoutDistanceText(String where, float gapMM, float tol) {
 // Rig.cutoutSize 0 = Auto: the largest preset that fits within the face, or the small one
 // when neither does.
 float rigCutoutSize(Rig r, float faceA, float faceB) {
-  if (r.cutoutSize == 1) return CUTOUT_SIZE_SMALL;
-  if (r.cutoutSize == 2) return CUTOUT_SIZE_LARGE;
+  if (r.cutoutSize > 0 && r.cutoutSize < RIG_CUT_SIZE_MM.length) return RIG_CUT_SIZE_MM[r.cutoutSize];
   return min(faceA, faceB) >= CUTOUT_SIZE_LARGE ? CUTOUT_SIZE_LARGE : CUTOUT_SIZE_SMALL;
 }
 

@@ -146,6 +146,9 @@ ArrayList<FrameRow> frameRows() {
       }
     }
 
+    rows.add(new FrameRow(FROW_SELECT, "rig_under", "Pins underneath")
+      .txt(RIG_UNDER_NAMES[r.underPins]));
+
     rows.add(new FrameRow(FROW_TOGGLE, "dual_struts", "Two posts per face")
       .toggled(f.dualStruts));
     if (f.dualStruts) {
@@ -584,6 +587,11 @@ void applyFrameSelect(FrameSpec f, FrameRow row, int dir) {
     if (r == null) return;
     int n = RIG_CUT_SIZE_NAMES.length;
     r.cutoutSize = (r.cutoutSize + dir + n) % n;
+  } else if (row.id.equals("rig_under")) {
+    Rig r = f.selectedRig();
+    if (r == null) return;
+    int n = RIG_UNDER_NAMES.length;
+    r.underPins = (r.underPins + dir + n) % n;
   }
   redraw();
 }

@@ -17,11 +17,8 @@
 //
 // A dimensions file from an export (json_export.pde) is this array with more fields. When it
 // gives top_perimeter_mm, those perimeters are used instead of diameter, and its scaffold and
-// hollow settings are restored. Cuboid and per-edge shapes come back as regular ones.
-//
-// OPEN: cuboids. The file records a cuboid's X and Y sizes (cuboid_mm), but loading it back as
-// a cuboid is still to be decided, so it loads as a square-sided shape, and a scaffold it had
-// comes back square too. The load dialog says so.
+// hollow settings are restored. A cuboid with its X and Y sizes (cuboid_mm) comes back as a
+// cuboid, scaffold included. Per-edge shapes come back as regular ones; the dialog says so.
 //
 // Called from SidebarPanel click handler when "Load JSON" is pressed.
 
@@ -96,11 +93,6 @@ void jsonFileSelected(File selection) {
     msg += "\n\n" + approximated + " cuboid or per-edge shape" + (approximated == 1 ? "" : "s")
          + " will load as a regular shape with the same perimeters.";
   }
-  int squaredScaffolds = jsonCuboidScaffoldCount(arr);
-  if (squaredScaffolds > 0) {
-    msg += "\n" + squaredScaffolds + " of them " + (squaredScaffolds == 1 ? "has" : "have")
-         + " a cuboid scaffold, which will come back as a square scaffold, not the original.";
-  }
   String[] options = { "Replace", "Append", "Cancel" };
   int choice = JOptionPane.showOptionDialog(
     null, msg, "Load JSON Shapes",
@@ -165,20 +157,17 @@ void jsonFileSelected(File selection) {
 int jsonApproximatedCount(JSONArray arr) {
   int count = 0;
   for (int i = 0; i < arr.size(); i++) {
-    String type = arr.getJSONObject(i).getString("type", "");
-    if (type.equals("cuboid") || type.equals("per-edge")) count++;
+    JSONObject o = arr.getJSONObject(i);
+    String type = o.getString("type", "");
+    if (type.equals("per-edge") || (type.equals("cuboid") && !jsonIsCuboid(o))) count++;
   }
   return count;
 }
 
-// Cuboid entries that carry a scaffold, which loads onto the square stand-in shape.
-int jsonCuboidScaffoldCount(JSONArray arr) {
-  int count = 0;
-  for (int i = 0; i < arr.size(); i++) {
-    JSONObject o = arr.getJSONObject(i);
-    if (o.getString("type", "").equals("cuboid") && o.hasKey("scaffold")) count++;
-  }
-  return count;
+// A cuboid entry that carries the X and Y sizes needed to rebuild it.
+boolean jsonIsCuboid(JSONObject e) {
+  return e.getString("type", "").equals("cuboid") && e.getInt("sides", 4) == 4
+      && e.hasKey("cuboid_mm") && !e.isNull("cuboid_mm");
 }
 
 // ---------------------------------------------------------------------------
@@ -230,12 +219,33 @@ ShapeSpec buildShapeFromJSON(JSONObject e) {
     uiLock = topPerim == botPerim;
   }
 
+  // A cuboid: its X and Y sizes are the geometry, and its perimeters follow from them as in
+  // applyToModel(). Set every time, so the selected shape's modes cannot leak in.
+  boolean cuboid = jsonIsCuboid(e);
+  cuboidMode  = cuboid;
+  perEdgeMode = false;
+  if (cuboid) {
+    JSONObject c = e.getJSONObject("cuboid_mm");
+    uiCubTopLen = max(1, c.getFloat("top_length", topPerim / 4));
+    uiCubTopWid = max(1, c.getFloat("top_width", topPerim / 4));
+    uiCubBotLen = max(1, c.getFloat("bottom_length", uiCubTopLen));
+    uiCubBotWid = max(1, c.getFloat("bottom_width", uiCubTopWid));
+    uiCubRatioLock = uiCubBotLen == uiCubTopLen && uiCubBotWid == uiCubTopWid;
+    uiSidesBeforeCuboid = 4;
+    topPerim = 2 * (uiCubTopLen + uiCubTopWid);
+    botPerim = 2 * (uiCubBotLen + uiCubBotWid);
+    uiTopW = topPerim / 4;
+    uiBotW = botPerim / 4;
+    uiLock = topPerim == botPerim;
+  }
+
   // Write into model
   cylinder.x = topPerim;
   cylinder.y = botPerim;
   cylinder.z = ht;
 
-  // Recalculate all _px derived values
+  // Fill the edge arrays (a cuboid's alternating X and Y), then recalculate all _px values
+  syncEdgesFromPerimeters();
   setParams(false);
 
   // Capture into a new ShapeSpec
@@ -261,9 +271,10 @@ ShapeSpec buildShapeFromJSON(JSONObject e) {
   // saveGlobalsTo() carried over whatever shape happened to be selected.
   if (exact) {
     s.perEdgeMode   = false;
-    s.cuboidMode    = false;
+    s.cuboidMode    = cuboid;
     s.hollowMode    = e.getString("type", "").equals("hollow");
     s.wallThickness = e.getFloat("wall_thickness_mm", s.wallThickness);
+    s.innerWallDepth = s.hollowMode ? e.getFloat("inner_wall_depth_mm", 0) : 0;
     s.tabDepth      = e.getFloat("tab_depth_mm", s.tabDepth);
     s.flapDepth     = e.getFloat("flap_depth_mm", s.flapDepth);
   }
@@ -289,6 +300,8 @@ void applyScaffoldJSON(FrameSpec f, JSONObject j) {
     r.preset     = o.getString("preset", r.preset);
     r.cutoutFace = max(0, java.util.Arrays.asList(RIG_CUT_FACE_NAMES).indexOf(o.getString("cutout_face", "")));
     r.cutoutSize = max(0, java.util.Arrays.asList(RIG_CUT_SIZE_NAMES).indexOf(o.getString("cutout_size", "")));
+    // Files from before this setting had the centre pin only.
+    r.underPins  = max(0, java.util.Arrays.asList(RIG_UNDER_NAMES).indexOf(o.getString("under_pins", "")));
     f.rigs.add(r);
   }
 }

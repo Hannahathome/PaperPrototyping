@@ -279,7 +279,9 @@ void writeFrameAssembly(PrintWriter out, ShapeSpec s, FrameScadParams p) {
                 + scadNum(r.w) + ", " + scadNum(r.d) + ", " + scadNum(r.h) + ", "
                 + scadNum(r.offX) + ", " + scadNum(r.offY) + ", " + scadNum(r.offZ) + ", "
                 + scadNum(r.rot) + ", "
-                + (f.dualStruts ? "2" : "1") + ", " + scadNum(f.strutSpacing) + ");");
+                + (f.dualStruts ? "2" : "1") + ", " + scadNum(f.strutSpacing)
+                // Left off for a centre pin only, so files from before stay the same.
+                + (r.underPins == RIG_UNDER_CENTRE ? "" : ", " + r.underPins) + ");");
     }
   }
 

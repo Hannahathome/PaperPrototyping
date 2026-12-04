@@ -955,6 +955,15 @@ void drawPrismWireframe(PGraphics pg) {
     topVertsInner = getPolygonVerticesInner(true);
     botVertsInner = getPolygonVerticesInner(false);
   }
+  // A recess: the inner wall ends part way down, on its own floor, and the bottom lid is whole.
+  boolean recess = hollowRecess() && topVertsInner != null && botVertsInner != null
+                   && topVertsInner.length == botVertsInner.length;
+  if (recess) {
+    float f = hollowInnerFraction();
+    for (int i = 0; i < botVertsInner.length; i++) {
+      botVertsInner[i] = PVector.lerp(topVertsInner[i], botVertsInner[i], f);
+    }
+  }
   
   // Draw outer textured side panels
   if (!wireframeMode) {
@@ -1062,7 +1071,7 @@ void drawPrismWireframe(PGraphics pg) {
   if (wrapActive() && sidebar != null && sidebar.bottomLidEnabled) {
     drawWrapCap3D(pg, botVerts, false);
   } else if (sidebar != null && sidebar.bottomLidEnabled && lidImgBot != null) {
-    if (hollowMode && botVertsInner != null) {
+    if (hollowMode && !recess && botVertsInner != null) {
       drawTexturedLidDonut(pg, botVerts, botVertsInner, lidImgBot, true);
     } else {
       drawTexturedLid(pg, botVerts, lidImgBot, true);  // true = flip texture
@@ -1070,7 +1079,7 @@ void drawPrismWireframe(PGraphics pg) {
   } else {
     pg.fill(fillColorEnabled ? shapeColor : color(200));
     pg.noStroke();
-    if (hollowMode && botVertsInner != null) {
+    if (hollowMode && !recess && botVertsInner != null) {
       // Draw donut bottom cap (reverse winding)
       if (botVerts.length == botVertsInner.length) {
         // Same vertex count - use quad strips
@@ -1110,6 +1119,16 @@ void drawPrismWireframe(PGraphics pg) {
       }
       pg.endShape(CLOSE);
     }
+  }
+  // The recess's floor, seen from above through the top opening.
+  if (recess) {
+    pg.noStroke();
+    pg.fill(150);
+    pg.beginShape();
+    for (int i = 0; i < botVertsInner.length; i++) {
+      pg.vertex(botVertsInner[i].x, botVertsInner[i].y, botVertsInner[i].z);
+    }
+    pg.endShape(CLOSE);
   }
   } // end !wireframeMode
   
@@ -1173,8 +1192,8 @@ void drawPrismWireframe(PGraphics pg) {
               topVertsInner[innerIdx].x, topVertsInner[innerIdx].y, topVertsInner[innerIdx].z);
     }
     
-    // Radial connections on bottom cap
-    for (int i = 0; i < botVerts.length; i++) {
+    // Radial connections on bottom cap (a donut's only: a recess's bottom is whole)
+    for (int i = 0; i < (recess ? 0 : botVerts.length); i++) {
       // Map outer vertex to corresponding inner vertex proportionally
       float outerRatio = (float)i / botVerts.length;
       int innerIdx = ((int)(outerRatio * botVertsInner.length)) % botVertsInner.length;
@@ -1609,6 +1628,117 @@ void reset3DView() {
 // HOLLOW MODE: Wrapper functions for double-wall drawing
 //----------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// The floor of a recess (see hollowRecess() in Param.pde)
+// ---------------------------------------------------------------------------
+// An ordinary lid the size of the inner wall's bottom edge, with the inner wall's tab sizes.
+// The inner wall's bottom tabs take the normal half of each edge (innerFloorTabs), so the
+// two pair up exactly as the outer wall and its lids do.
+
+float innerFloorTabDepthPx() {
+  return INNER_TAB_DEPTH_MM * MM_current;
+}
+
+// Uniform mode: the floor's edge length (px).
+float innerFloorSidePx() {
+  int n = nSides;
+  float topIn, botIn;
+  if (enableInnerShape) {
+    topIn = cellTopL_px  * n * innerShapeScale / (float)nSidesInner;
+    botIn = cellBaseL_px * n * innerShapeScale / (float)nSidesInner;
+  } else {
+    float[] r = new float[2];
+    calculateUniformInset(cellTopL_px, cellBaseL_px, wallThickness_px, r);
+    topIn = r[0];
+    botIn = r[1];
+  }
+  return topIn + (botIn - topIn) * hollowInnerFraction();
+}
+
+int innerFloorSides() {
+  return enableInnerShape ? nSidesInner : nSides;
+}
+
+// Per-edge mode: the floor's edges (px), or null when the wall is too thick for the shape.
+float[] innerFloorEdgesPx() {
+  float[] t = calculateInsetEdges(edgeTop_px, wallThickness_px);
+  float[] b = calculateInsetEdges(edgeBot_px, wallThickness_px);
+  if (t == null || b == null) return null;
+  float f = hollowInnerFraction();
+  float[] out = new float[min(t.length, b.length)];
+  for (int i = 0; i < out.length; i++) out[i] = t[i] + (b[i] - t[i]) * f;
+  return out;
+}
+
+// True when the loaded shape draws its lids as variable polygons (drawPlan()'s middle branch).
+boolean innerFloorIsVar() {
+  return perEdgeMode && !cuboidMode && edgeTop_px != null && edgeBot_px != null;
+}
+
+// The floor piece's size (px), tabs included.
+PVector innerFloorLidDimensions() {
+  if (innerFloorIsVar()) {
+    float[] e = innerFloorEdgesPx();
+    return e == null ? new PVector(0, 0) : getPolygonLidVarDimensions(e, innerFloorTabDepthPx());
+  }
+  return getPolygonLidDimensions(innerFloorSides(), innerFloorSidePx(), innerFloorTabDepthPx());
+}
+
+// Draws the floor with its piece's top-left corner at the origin, like the other lids.
+void drawInnerFloorLid() {
+  float tabD = innerFloorTabDepthPx();
+  float neck = neckDepth_px * tabD / max(0.001, tabDepth_px);
+  float savedTabDepth = tabDepth_px;
+  tabDepth_px = tabD;   // the lid drawers read the global
+
+  PVector dim = innerFloorLidDimensions();
+  pushStyle();
+  fill(0);
+  textSize(12);
+  textAlign(CENTER, BOTTOM);
+  text("INNER FLOOR", dim.x / 2, -10);
+  popStyle();
+
+  if (innerFloorIsVar()) {
+    float[] e = innerFloorEdgesPx();
+    if (e != null) {
+      float avg = 0;
+      for (float v : e) avg += v;
+      avg /= e.length;
+      float inset = avg / 4.0;
+      PVector off = getPolygonLidVarOffset(e, tabD);
+      pushMatrix();
+      translate(off.x, off.y);
+      drawPolygonLidVar_Legacy(e, neck, inset, inset / 3.0);
+      popMatrix();
+    }
+  } else {
+    float side = innerFloorSidePx();
+    float inset = side / 4.0;   // the inner wall's tab inset, see drawTrapezoidsHollow()
+    drawPolygonLid(innerFloorSides(), side, neck, inset, inset / 3.0);
+  }
+  tabDepth_px = savedTabDepth;
+}
+
+// The strip's end flaps (the glue flap and the hook flap) are sized from the panel height
+// (setParams(): tabInset_h_px = cylinderH_px / 4, the taper capped at a third of it). A
+// recess's inner wall is shorter than that, and with the full-height inset the flap's two
+// insets cross and it folds in on itself -- so while the inner wall is drawn they follow its
+// own height. Returns the values to put back with popInnerWallSideFlaps().
+float[] pushInnerWallSideFlaps(float hInnerPx) {
+  float[] saved = { tabInset_h_px, arrowheadFlare_h_px, flapTaper_px };
+  tabInset_h_px = hInnerPx / 4.0;
+  arrowheadFlare_h_px = tabInset_h_px / 3.0;
+  flapTaper_px = min(flapTaper_px, hInnerPx * 0.33);
+  return saved;
+}
+
+void popInnerWallSideFlaps(float[] saved) {
+  tabInset_h_px = saved[0];
+  arrowheadFlare_h_px = saved[1];
+  flapTaper_px = saved[2];
+}
+
 // Draw trapezoid strip with cutouts for hollow mode (uniform polygons)
 void drawTrapezoidsHollow(float startX, float startY, float topLen, float bottomLen, 
                           float h, int m, int n, boolean showMesh) {
@@ -1640,7 +1770,13 @@ void drawTrapezoidsHollow(float startX, float startY, float topLen, float bottom
     topLenInner = insetResult[0];
     bottomLenInner = insetResult[1];
   }
-  
+
+  // A recess: the inner wall reaches only part way down, tapering as the outer wall does,
+  // so its bottom edge is the inner width at that depth and its panels are that much shorter.
+  float f = hollowInnerFraction();
+  bottomLenInner = topLenInner + (bottomLenInner - topLenInner) * f;
+  float hInner = h * f;
+
   // === OUTER WALL ===
   pushStyle();
   fill(0);
@@ -1668,7 +1804,8 @@ void drawTrapezoidsHollow(float startX, float startY, float topLen, float bottom
   fill(0);
   textAlign(LEFT, TOP);
   textSize(14);
-  text("INNER WALL", innerWallX, innerWallY - 20);
+  text(hollowRecess() ? "INNER WALL (" + nf(innerWallDepth, 0, 1) + " mm deep)" : "INNER WALL",
+       innerWallX, innerWallY - 20);
   popStyle();
   
   // Calculate custom parameters for inner wall
@@ -1701,7 +1838,8 @@ void drawTrapezoidsHollow(float startX, float startY, float topLen, float bottom
   float savedArrowheadFlare_top = arrowheadFlare_top_px;
   float savedTabDepth = tabDepth_px;
   float savedNeckDepth = neckDepth_px;
-  
+  float[] savedSide = pushInnerWallSideFlaps(hInner);
+
   flapDepth_px = innerFlapDepth;
   tabInset_bot_px = innerTabInset_bot;
   tabInset_top_px = innerTabInset_top;
@@ -1709,18 +1847,21 @@ void drawTrapezoidsHollow(float startX, float startY, float topLen, float bottom
   arrowheadFlare_top_px = innerArrowheadFlare_top;
   tabDepth_px = innerTabDepth;
   neckDepth_px = innerNeckDepth;
-  
+
   innerWallTabsOffset = true;
+  innerFloorTabs = hollowRecess();
 
   // Draw inner wall panels and all features using standard functions
   pushMatrix();
-  drawTrapezoids(innerWallX, innerWallY, topLenInner, bottomLenInner, h, m, nInner, showMesh);
-  drawTzFoldlines(innerWallX, innerWallY, topLenInner, bottomLenInner, h, m, nInner);
-  drawTzTopFolds(innerWallX, innerWallY, topLenInner, bottomLenInner, h, m, nInner);
+  drawTrapezoids(innerWallX, innerWallY, topLenInner, bottomLenInner, hInner, m, nInner, showMesh);
+  drawTzFoldlines(innerWallX, innerWallY, topLenInner, bottomLenInner, hInner, m, nInner);
+  drawTzTopFolds(innerWallX, innerWallY, topLenInner, bottomLenInner, hInner, m, nInner);
   popMatrix();
 
   // Restore original parameters
   innerWallTabsOffset = false;
+  innerFloorTabs = false;
+  popInnerWallSideFlaps(savedSide);
   flapDepth_px = savedFlapDepth;
   tabInset_bot_px = savedTabInset_bot;
   tabInset_top_px = savedTabInset_top;

@@ -42,6 +42,8 @@ void frameSelfTestRun() {
   frameTestExportSet();
   frameTestDimensionRecord();
   frameTestCuboids();
+  frameTestCutoutTab();
+  frameTestHollowRecess();
   println("[FRAME SELFTEST] " + (_ftChecks - _ftFails) + "/" + _ftChecks + " passed"
         + (_ftFails == 0 ? "" : "   <-- " + _ftFails + " FAILED"));
   exit();
@@ -221,6 +223,76 @@ void frameTestScadOutput() {
   // file calling modules it never wrote when a data/ template failed to load.
   ftCheck("balanced braces", frameCountChar(out, '{') == frameCountChar(out, '}'),
           frameCountChar(out, '{') + " open, " + frameCountChar(out, '}') + " close");
+
+  shapes.remove(idx);
+
+  frameTestUnderPins(mainLines, helperLines);
+}
+
+// Pins under a lying component: where they stand, what the .scad says, and the JSON.
+void frameTestUnderPins(String[] mainLines, String[] helperLines) {
+  ShapeSpec s = new ShapeSpec();
+  s.label    = "selftest";
+  s.nSides   = 4;
+  s.cylinder = new PVector(400, 400, 40);   // 100 mm square prism
+  s.frame.enabled = true;
+  Rig r = new Rig(24, 24, 31.5, 3.5, -2.25, 8.5, 30);
+  s.frame.rigs.add(r);
+
+  FrameGeometry g0 = buildFrameGeometry(s);
+  ftCheck("pins: a rig starts with the centre pin only", g0.rigSpines.size() == 1, "");
+
+  frameApplyRigPreset(s.frame, java.util.Arrays.asList(RIG_PRESET_NAMES).indexOf("M5Core lying"));
+  ftCheck("pins: a lying preset gets corner pins", r.underPins == RIG_UNDER_CORNERS, "");
+
+  FrameGeometry g = buildFrameGeometry(s);
+  ftCheck("pins: centre + 4 corners is five pins", g.rigSpines.size() == 5, g.rigSpines.size() + "");
+  float zBot = g.rigSpines.get(0)[1].z;
+  boolean under = true;
+  float rad = radians(-r.rot);
+  for (PVector[] e : g.rigSpines) {
+    // Back into the rig's own axes: every pin must stand under the component and reach it.
+    float dx = e[0].x - r.offX, dy = e[0].y - r.offY;
+    float lx = dx * cos(rad) - dy * sin(rad), ly = dx * sin(rad) + dy * cos(rad);
+    if (abs(lx) > r.w / 2 || abs(ly) > r.d / 2 || abs(e[1].z - zBot) > 1e-4
+        || abs(e[0].x - e[1].x) > 1e-4 || abs(e[0].y - e[1].y) > 1e-4) under = false;
+  }
+  ftCheck("pins: all upright under the component, up to its underside", under, "");
+  r.underPins = RIG_UNDER_GRID;
+  ftCheck("pins: a 3 x 3 grid is nine pins", buildFrameGeometry(s).rigSpines.size() == 9, "");
+  r.underPins = RIG_UNDER_CORNERS;
+
+  if (shapes == null) shapes = new ArrayList<ShapeSpec>();
+  shapes.add(s);
+  int idx = shapes.size() - 1;
+  String path = "output/selftest_pins.scad";
+  writeFrameSCAD(s, idx, path, mainLines, helperLines);
+  String[] out = loadStrings(path);
+  boolean passes = false;
+  for (String line : out == null ? new String[0] : out) {
+    if (line.contains("rigSupport(") && !line.contains("module") && line.trim().endsWith(", 1);")) passes = true;
+  }
+  ftCheck("pins: the .scad asks rigSupport() for corner pins", passes, "");
+  new java.io.File(sketchPath(path)).delete();
+
+  FrameExportEntry entry = new FrameExportEntry();
+  entry.shapeIdx = idx; entry.wanted = true; entry.writes = true; entry.status = "";
+  JSONObject back = scaffoldRecord(s, entry);
+  FrameSpec f2 = new FrameSpec();
+  applyScaffoldJSON(f2, back);
+  ftCheck("pins: the setting survives the JSON", f2.rigs.get(0).underPins == RIG_UNDER_CORNERS, "");
+
+  // The M5Stack screen sizes, and that the JSON keeps them by name.
+  boolean sizesOk = true;
+  for (int k = 1; k < RIG_CUT_SIZE_NAMES.length; k++) {
+    r.cutoutSize = k;
+    if (rigCutoutSize(r, 100, 100) != float(RIG_CUT_SIZE_NAMES[k].replace(" mm", ""))) sizesOk = false;
+  }
+  ftCheck("cutout: each fixed size is the square its name says", sizesOk, "");
+  r.cutoutSize = java.util.Arrays.asList(RIG_CUT_SIZE_NAMES).indexOf("45 mm");
+  FrameSpec f3 = new FrameSpec();
+  applyScaffoldJSON(f3, scaffoldRecord(s, entry));
+  ftNear("cutout: 45 mm survives the JSON", rigCutoutSize(f3.rigs.get(0), 100, 100), 45, 1e-6);
 
   shapes.remove(idx);
 }
@@ -547,7 +619,7 @@ void frameTestDimensionRecord() {
   Rig rig = new Rig(24, 31.5, 8.25, 3.5, -2.25, 8.5, 30);
   rig.preset = "M5Atom lying";
   rig.cutoutFace = RIG_CUT_TOP;
-  rig.cutoutSize = 2;
+  rig.cutoutSize = RIG_CUT_SIZE_50;
   frustum.frame.rigs.add(rig);
 
   ShapeSpec plain = ftFramedShape(180, 30);
@@ -556,11 +628,10 @@ void frameTestDimensionRecord() {
   ShapeSpec hollow = ftFramedShape(180, 30);
   hollow.hollowMode = true;
   hollow.wallThickness = 3.5;
+  hollow.innerWallDepth = 12.5;
   hollow.frame.enabled = false;
 
-  ShapeSpec box = ftFramedShape(160, 40);
-  box.nSides = 4;
-  box.cuboidMode = true;
+  ShapeSpec box = ftCuboid(60, 20, 50, 20, 40);
 
   ftSetShapes(frustum, plain, hollow, box);
   String path = exportShapeRecord("selftest_record", "T");
@@ -586,14 +657,27 @@ void frameTestDimensionRecord() {
   ftCheck("the rig comes back with its cutout", f2.frame.rigs.size() == 1
           && f2.frame.rigs.get(0).preset.equals("M5Atom lying")
           && f2.frame.rigs.get(0).cutoutFace == RIG_CUT_TOP
-          && f2.frame.rigs.get(0).cutoutSize == 2, "");
+          && f2.frame.rigs.get(0).cutoutSize == RIG_CUT_SIZE_50, "");
   ftCheck("OpenSCAD would build the same scaffold",
           frameScadKey(f2, frameScadParamsFor(f2)).equals(frameScadKey(frustum, frameScadParamsFor(frustum))), "");
 
   ftCheck("no scaffold stays no scaffold", !back.get(1).frame.enabled, "");
   ftCheck("hollow comes back", back.get(2).hollowMode && back.get(2).wallThickness == 3.5, "");
+  ftCheck("a recess's depth comes back", back.get(2).innerWallDepth == 12.5, "" + back.get(2).innerWallDepth);
+  ftCheck("a full-height inner wall writes no depth", !arr.getJSONObject(1).hasKey("inner_wall_depth_mm"), "");
   ftCheck("cuboid is recorded", arr.getJSONObject(3).hasKey("cuboid_mm"), "");
-  ftCheck("and flagged as not rebuilt", jsonApproximatedCount(arr) == 1, "");
+  ShapeSpec b2 = back.get(3);
+  ftCheck("a cuboid comes back a cuboid", b2.cuboidMode && b2.nSides == 4
+          && b2.uiCubTopLen == box.uiCubTopLen && b2.uiCubTopWid == box.uiCubTopWid
+          && b2.uiCubBotLen == box.uiCubBotLen && b2.uiCubBotWid == box.uiCubBotWid, "");
+  ftCheck("its perimeters come back", b2.cylinder.x == box.cylinder.x && b2.cylinder.y == box.cylinder.y, "");
+  ftCheck("its edges alternate X and Y", b2.edgesTop != null && b2.edgesTop.getMm(0) == 60
+          && b2.edgesTop.getMm(1) == 20 && b2.edgesBottom.getMm(2) == 50, "");
+  ftCheck("OpenSCAD would build the same cuboid scaffold",
+          frameScadKey(b2, frameScadParamsFor(b2)).equals(frameScadKey(box, frameScadParamsFor(box))), "");
+  ftCheck("nothing is flagged as not rebuilt", jsonApproximatedCount(arr) == 0, "");
+  JSONObject bare = JSONObject.parse("{ \"type\": \"cuboid\", \"sides\": 4, \"diameter\": 40, \"height\": 20 }");
+  ftCheck("a cuboid without its sizes is still flagged", jsonApproximatedCount(new JSONArray().append(bare)) == 1, "");
 
   // A shape selected when the file loads must not leak its modes into what is loaded.
   hollowMode = true;
@@ -810,7 +894,7 @@ void frameTestCuboids() {
   // 16 mm window plus its fold margins fits the long wall but not the end wall.
   ShapeSpec slim = ftCuboid(80, 18, 80, 18, 50);
   Rig sr = new Rig(10, 10, 20, 0, 0, 5, 0);
-  sr.cutoutSize = 1;
+  sr.cutoutSize = RIG_CUT_SIZE_16;
   slim.frame.rigs.add(sr);
   ftSetShapes(slim);
   ftLoadCuboid(slim);
@@ -865,4 +949,218 @@ void frameTestCuboids() {
   shapes = realShapes;
   selectedShapeIdx = realSelected;
   syncUIToSelectedShape();
+}
+
+// 9. The Cutouts tab: custom sizes and circles, and where they land in the 3D view.
+// A hollow shape whose inner wall stops part way down: a recess in the top.
+void frameTestHollowRecess() {
+  println(" hollow recess");
+  ArrayList<ShapeSpec> realShapes = shapes;
+  int realSelected = selectedShapeIdx;
+
+  ShapeSpec s = ftFramedShape(180, 60);   // hexagon, 30 mm sides, 60 mm tall
+  s.frame.enabled = false;
+  s.hollowMode = true;
+  s.wallThickness = 5;
+  ftSetShapes(s);
+  selectedShapeIdx = 0;
+  loadGlobalsFrom(s);
+  setParams(false);
+
+  ftCheck("recess: full height is fully hollow", !hollowRecess() && hollowInnerFraction() == 1, "");
+  PVector fullBBox = getTemplateBBox();
+  float[] inset = new float[2];
+  calculateUniformInset(cellTopL_px, cellBaseL_px, wallThickness_px, inset);
+
+  s.innerWallDepth = 20;
+  loadGlobalsFrom(s);
+  setParams(false);
+  ftCheck("recess: 20 of 60 mm is a recess", hollowRecess(), "");
+  ftNear("recess: a third of the way down", hollowInnerFraction(), 1 / 3.0, 1e-5);
+  ftNear("recess: a prism's floor is the inner wall's width", innerFloorSidePx(), inset[0], 1e-3);
+  ftCheck("recess: the floor has the inner wall's sides", innerFloorSides() == 6, "");
+  PVector floorDim = innerFloorLidDimensions();
+  // The bbox is the wider of the strip and the lid row, so check it holds the longer lid row.
+  float lidRow = getPolygonLidDimensions(nSides, cellBaseL_px, tabDepth_px).x
+               + getPolygonLidDimensions(nSides, cellTopL_px, tabDepth_px).x
+               + INNER_FLOOR_GAP_MM * MM_current + floorDim.x;
+  ftCheck("recess: the page is wide enough for the floor", getTemplateBBox().x >= lidRow,
+          getTemplateBBox().x + " for a lid row of " + lidRow);
+
+  // A frustum: the inner wall tapers with the outer, so the floor is the width at that depth.
+  s.cylinder = new PVector(180, 240, 60);
+  loadGlobalsFrom(s);
+  setParams(false);
+  calculateUniformInset(cellTopL_px, cellBaseL_px, wallThickness_px, inset);
+  ftNear("recess: a frustum's floor is the inner width a third of the way down",
+         innerFloorSidePx(), inset[0] + (inset[1] - inset[0]) / 3.0, 1e-3);
+
+  // As deep as the shape is tall: fully hollow again.
+  s.innerWallDepth = 60;
+  loadGlobalsFrom(s);
+  setParams(false);
+  ftCheck("recess: as deep as the shape is fully hollow", !hollowRecess(), "");
+
+  shapes = realShapes;
+  selectedShapeIdx = realSelected;
+  loadGlobalsFrom(shapes.get(selectedShapeIdx));
+  setParams(false);
+}
+
+// A 10 mm cutout put where the marker code says a lid's centre is (markerLidCentreMM(),
+// which keeps its own copy of drawPlan()'s lid layout) must land on that face, centred.
+// The cutouts turn with the top lid, so the point is unturned first.
+void ftCutoutOnLid(String what, ShapeSpec s, boolean top) {
+  ftSetShapes(s);
+  selectedShapeIdx = 0;
+  loadGlobalsFrom(s);
+  setParams(false);
+  PVector m = markerLidCentreMM(top);
+  PVector lc = getTopLidCenterMM();
+  float a = -radians(uiTopLidRotation), cs = cos(a), sn = sin(a);
+  float dx = m.x - lc.x, dy = m.y - lc.y;
+  PVector at = new PVector(lc.x + dx * cs - dy * sn, lc.y + dx * sn + dy * cs);
+  cutouts = new ArrayList<Cutout>();
+  cutouts.add(new Cutout(at.x - 5, at.y - 5, 10, 10, true, 0));
+  ArrayList<CutoutHole3D> holes = cutoutTabHoles3D(getPolygonVertices(false), getPolygonVertices(true));
+  int face = top ? -1 : CUTOUT_FACE_BOTTOM;
+  boolean ok = holes.size() == 1 && holes.get(0).face == face && holes.get(0).fits;
+  PVector avg = new PVector();
+  if (ok) {
+    for (PVector v : holes.get(0).quad) avg.add(v);
+    avg.div(holes.get(0).quad.length);
+    float wantY = (top ? -1 : 1) * cylinderVertH_px / 2.0;
+    ok = abs(avg.x) < 0.01 && abs(avg.z) < 0.01 && abs(avg.y - wantY) < 0.01;
+  }
+  ftCheck("3D: " + what + ": the cutout lands on it, centred", ok,
+          holes.size() + " holes" + (holes.isEmpty() ? "" : ", face " + holes.get(0).face
+          + ", centre " + avg));
+}
+
+void frameTestCutoutTab() {
+  println(" cutouts tab");
+  ArrayList<ShapeSpec> realShapes = shapes;
+  int realSelected = selectedShapeIdx;
+  ArrayList<Cutout> realCutouts = cutouts;
+  float realLidRot = uiTopLidRotation;
+  int realOpt = cutoutSizeOption;
+  boolean realCircle = cutoutCircle;
+
+  ShapeSpec s = ftFramedShape(180, 40);   // hexagon, 30 mm sides
+  s.frame.enabled = false;
+  ftSetShapes(s);
+  selectedShapeIdx = 0;
+  loadGlobalsFrom(s);
+  setParams(false);
+  uiTopLidRotation = 0;
+  cutouts = new ArrayList<Cutout>();
+  selectedCutoutIndex = -1;
+
+  // Custom size and circle, from the tab's settings.
+  cutoutSizeOption = CUTOUT_OPT_CUSTOM;
+  cutoutCustomW = 20; cutoutCustomH = 12.5;
+  cutoutCircle = true;
+  PVector lc = topLidLocalToPatternMM(new PVector(0, 0));   // where + ADD CUTOUT puts it
+  addCutout(lc.x - getActiveCutoutW() / 2, lc.y - getActiveCutoutH() / 2);
+  Cutout c = cutouts.get(0);
+  ftCheck("tab: a custom oval is added", c.circle && c.w_mm == 20 && c.h_mm == 12.5, c.sizeLabel());
+  ftCheck("tab: its label", c.sizeLabel().equals("20x12.5mm oval"), c.sizeLabel());
+  ftCheck("tab: an oval's corner is outside it", !c.containsPoint(c.x_mm + 0.5, c.y_mm + 0.5)
+          && c.containsPoint(c.getCenter().x, c.getCenter().y), "");
+
+  // Grabbing it: anywhere in its box, a little outside it, not far off.
+  ftCheck("grab: an oval's corner grabs it", pickCutoutAt(c.x_mm + 0.5, c.y_mm + 0.5, 0) == 0, "");
+  ftCheck("grab: just outside, within the margin", pickCutoutAt(c.x_mm - 1, c.getCenter().y, 2) == 0, "");
+  ftCheck("grab: well outside, nothing", pickCutoutAt(c.x_mm - 5, c.getCenter().y, 2) == -1, "");
+  int wasSelected = selectedCutoutIndex;
+  cutouts.add(new Cutout(c.x_mm + 5, c.y_mm, 20, 12.5, false, 2));   // overlaps the first
+  selectedCutoutIndex = 0;
+  ftCheck("grab: where two overlap, the selected one", pickCutoutAt(c.x_mm + 8, c.getCenter().y, 0) == 0, "");
+  selectedCutoutIndex = -1;
+  ftCheck("grab: else the topmost", pickCutoutAt(c.x_mm + 8, c.getCenter().y, 0) == 1, "");
+  cutouts.remove(1);
+  selectedCutoutIndex = wasSelected;
+
+  // Changing the settings changes the selected cutout, about its centre.
+  PVector before = c.getCenter();
+  cutoutCircle = false;
+  cutoutCustomW = 30;
+  applyCutoutSettingsToSelected();
+  ftCheck("tab: the selected cutout follows the settings", !c.circle && c.w_mm == 30
+          && abs(c.getCenter().x - before.x) < 1e-4 && abs(c.getCenter().y - before.y) < 1e-4, "");
+  cutoutSizeOption = CUTOUT_OPT_LARGE;
+  loadCutoutSettingsFrom(c);
+  ftCheck("tab: selecting it shows its size", cutoutSizeOption == CUTOUT_OPT_CUSTOM
+          && cutoutCustomW == 30 && cutoutCustomH == 12.5, "");
+
+  // A cutout in the middle of the top lid lands flat on the top face, centred.
+  PVector[] topV = getPolygonVertices(true), botV = getPolygonVertices(false);
+  ArrayList<CutoutHole3D> holes = cutoutTabHoles3D(botV, topV);
+  boolean onTop = holes.size() == 1 && holes.get(0).face == -1 && holes.get(0).fits;
+  float halfH = cylinderVertH_px / 2.0;
+  PVector avg = new PVector();
+  if (onTop) for (PVector v : holes.get(0).quad) {
+    if (abs(v.y + halfH) > 1e-3) onTop = false;
+    avg.add(v);
+  }
+  if (onTop) avg.div(holes.get(0).quad.length);
+  ftCheck("3D: the lid cutout is on the top face", onTop, holes.size() + " holes");
+  ftCheck("3D: and centred on it", onTop && abs(avg.x) < 0.01 && abs(avg.z) < 0.01,
+          nf(avg.x, 0, 3) + ", " + nf(avg.z, 0, 3));
+  float spanX = 0;
+  if (onTop) for (PVector v : holes.get(0).quad) spanX = max(spanX, abs(v.x));
+  ftNear("3D: as wide as it is cut", spanX * 2 / MM_current, 30, 0.01);
+
+  // Turning the lid turns the cutout with it, so it stays on the lid.
+  uiTopLidRotation = 37;
+  holes = cutoutTabHoles3D(botV, topV);
+  ftCheck("3D: still on the top lid when the lid is turned", holes.size() == 1 && holes.get(0).face == -1, "");
+  uiTopLidRotation = 0;
+
+  // One in the middle of wall panel 2 lands on that wall.
+  SidePanelPose[] poses = sidePanelPosesPx();
+  PVector pc = sidePanelLocalToPatternMM(poses[2], new PVector(0, 0));
+  c.setCenterPosition(pc.x, pc.y);
+  holes = cutoutTabHoles3D(botV, topV);
+  boolean onWall = holes.size() == 1 && holes.get(0).face == 2 && holes.get(0).fits;
+  SidePanelBasis b = sidePanelBasis3D(botV, topV, 2);
+  float off = 0;
+  if (onWall) for (PVector v : holes.get(0).quad) off = max(off, abs(PVector.sub(v, b.c).dot(b.n)));
+  ftCheck("3D: the wall cutout is on wall panel 3, in its plane", onWall && off < 1e-3,
+          holes.size() + " holes, off the plane " + nf(off, 0, 4));
+
+  // Too wide for the 30 mm wall: still shown, flagged.
+  cutoutSizeOption = CUTOUT_OPT_LARGE;
+  applyCutoutSettingsToSelected();
+  holes = cutoutTabHoles3D(botV, topV);
+  ftCheck("3D: a 50 mm cutout on a 30 mm wall is flagged", holes.size() == 1 && !holes.get(0).fits, "");
+
+  // Off every piece: not shown.
+  c.setCenterPosition(-500, -500);
+  ftCheck("3D: a cutout off the paper is not shown", cutoutTabHoles3D(botV, topV).isEmpty(), "");
+
+  // Every lid, checked against the marker code's own copy of the lid layout.
+  ftCutoutOnLid("hexagon, bottom lid", s, false);
+  s.uiBotLidRotation = 30; s.uiBotLidOffsetX = 12; s.uiTopLidRotation = 20;
+  ftCutoutOnLid("hexagon, bottom lid turned and moved, top lid turned", s, false);
+  s.uiBotLidRotation = 0; s.uiBotLidOffsetX = 0; s.uiTopLidRotation = 0;
+  s.splitStrip = true;
+  ftCutoutOnLid("hexagon, split strip, top lid", s, true);
+  ftCutoutOnLid("hexagon, split strip, bottom lid", s, false);
+  ShapeSpec box = ftCuboid(90, 30, 90, 30, 150);
+  box.frame.enabled = false;
+  ftCutoutOnLid("cuboid, top lid", box, true);
+  ftCutoutOnLid("cuboid, bottom lid", box, false);
+  box.splitStrip = true;
+  ftCutoutOnLid("cuboid, split strip, top lid", box, true);
+
+  cutouts = realCutouts;
+  selectedCutoutIndex = -1;
+  cutoutSizeOption = realOpt;
+  cutoutCircle = realCircle;
+  uiTopLidRotation = realLidRot;
+  shapes = realShapes;
+  selectedShapeIdx = realSelected;
+  loadGlobalsFrom(shapes.get(selectedShapeIdx));
+  setParams(false);
 }

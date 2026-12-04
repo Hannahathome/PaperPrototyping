@@ -15,6 +15,7 @@
 //   tab_depth_mm          glue tab and flap depths
 //   flap_depth_mm
 //   wall_thickness_mm     hollow only
+//   inner_wall_depth_mm   hollow with a recess only: how far down the inner wall reaches
 //   cuboid_mm             cuboid only: {top_length, top_width, bottom_length, bottom_width}
 //   edges_mm              per-edge only: {top: [...], bottom: [...]}
 //   scaffold              absent when the shape has no scaffold, otherwise:
@@ -84,6 +85,10 @@ JSONObject shapeRecord(FrameExportEntry e) {
   jsonPutExact(o, "flap_depth_mm", s.flapDepth);
 
   if (s.hollowMode) jsonPutExact(o, "wall_thickness_mm", s.wallThickness);
+  // A recess only: the inner wall stops this far below the top. Absent = full height.
+  if (s.hollowMode && s.innerWallDepth > 0 && s.innerWallDepth < s.cylinder.z - 0.05) {
+    jsonPutExact(o, "inner_wall_depth_mm", s.innerWallDepth);
+  }
   if (s.cuboidMode) {
     JSONObject c = new JSONObject();
     jsonPutExact(c, "top_length", s.uiCubTopLen);
@@ -141,6 +146,7 @@ JSONObject scaffoldRecord(ShapeSpec s, FrameExportEntry e) {
     jsonPutExact(j, "rotation", r.rot);
     j.setString("cutout_face", RIG_CUT_FACE_NAMES[r.cutoutFace]);
     j.setString("cutout_size", RIG_CUT_SIZE_NAMES[r.cutoutSize]);
+    j.setString("under_pins", RIG_UNDER_NAMES[r.underPins]);
     rigs.append(j);
   }
   o.setJSONArray("rigs", rigs);
@@ -152,14 +158,14 @@ JSONObject scaffoldRecord(ShapeSpec s, FrameExportEntry e) {
 final String[] RECORD_KEY_ORDER = {
   "name", "label", "type", "sides", "copies",
   "height", "diameter", "top_perimeter_mm", "bottom_perimeter_mm", "top_side_mm", "bottom_side_mm",
-  "wall_thickness_mm", "cuboid_mm", "top_length", "top_width", "bottom_length", "bottom_width",
+  "wall_thickness_mm", "inner_wall_depth_mm", "cuboid_mm", "top_length", "top_width", "bottom_length", "bottom_width",
   "edges_mm", "top", "bottom", "tab_depth_mm", "flap_depth_mm", "marker_id", "markers", "color",
   "scaffold", "export", "strut_radius_mm", "clearance_mm", "wall_flap_length_mm", "dual_struts",
   "strut_spacing_mm", "frame_top_radius_mm", "frame_bottom_radius_mm",
   "frame_top_length_mm", "frame_top_width_mm", "frame_bottom_length_mm", "frame_bottom_width_mm",
   "frame_height_mm",
   "rigs", "preset", "w", "d", "h", "off_x", "off_y", "off_z", "rotation",
-  "cutout_face", "cutout_size"
+  "cutout_face", "cutout_size", "under_pins"
 };
 
 // A value as JSON text, with object fields in RECORD_KEY_ORDER. A field missing from the list

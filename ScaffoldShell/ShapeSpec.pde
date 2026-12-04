@@ -36,6 +36,7 @@ class ShapeSpec {
   boolean textureBleed;
   boolean hollowMode;
   float wallThickness;
+  float innerWallDepth;      // mm from the top; 0 = full height (see Param.pde)
   boolean enableInnerShape;
   int nSidesInner;
   float innerShapeScale, innerShapeRotation;
@@ -134,6 +135,7 @@ class ShapeSpec {
     textureBleed      = false;
     hollowMode        = false;
     wallThickness     = 5.0;
+    innerWallDepth    = 0;
     enableInnerShape  = false;
     nSidesInner       = 4;
     innerShapeScale   = 0.5;
@@ -241,6 +243,7 @@ void saveGlobalsTo(ShapeSpec s) {
   s.textureBleed     = textureBleed;
   s.hollowMode       = hollowMode;
   s.wallThickness    = wallThickness;
+  s.innerWallDepth   = innerWallDepth;
   s.enableInnerShape = enableInnerShape;
   s.nSidesInner      = nSidesInner;
   s.innerShapeScale  = innerShapeScale;
@@ -342,6 +345,7 @@ void loadGlobalsFrom(ShapeSpec s) {
   textureBleed     = s.textureBleed;
   hollowMode       = s.hollowMode;
   wallThickness    = s.wallThickness;
+  innerWallDepth   = s.innerWallDepth;
   enableInnerShape = s.enableInnerShape;
   nSidesInner      = s.nSidesInner;
   innerShapeScale  = s.innerShapeScale;

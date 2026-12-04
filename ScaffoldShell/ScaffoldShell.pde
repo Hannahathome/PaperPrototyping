@@ -623,6 +623,16 @@ void drawPlan(boolean img) {
       drawLidMarkers(true, img);
       popMatrix();
       popMatrix();
+
+      // A recess's inner floor, right of the top lid and moving with it.
+      if (hollowRecess()) {
+        PVector floorDim = innerFloorLidDimensions();
+        pushMatrix();
+        translate((uiLidOffsetX + uiTopLidOffsetX) * MM_current + botDim.x + topDim.x + INNER_FLOOR_GAP_MM * MM_current,
+                  lidSpacing + (uiLidOffsetY + uiTopLidOffsetY) * MM_current + (botDim.y - floorDim.y));
+        drawInnerFloorLid();
+        popMatrix();
+      }
     }
   } else {
     // if not variable prism, use the uniform pattern:
@@ -770,6 +780,16 @@ void drawPlan(boolean img) {
     drawLidMarkers(true, img);
     popMatrix();
 
+    // A recess's inner floor, right of the top lid and moving with it.
+    if (hollowRecess()) {
+      PVector floorDim = innerFloorLidDimensions();
+      pushMatrix();
+      translate((uiLidOffsetX + uiTopLidOffsetX) * MM_current + lidBaseSize.x + lidTopSize.x + INNER_FLOOR_GAP_MM * MM_current,
+                lidSpacing + (uiLidOffsetY + uiTopLidOffsetY) * MM_current + (lidBaseSize.y - floorDim.y));
+      drawInnerFloorLid();
+      popMatrix();
+    }
+
     // Capture the main-piece bboxes (once) for the distance overlay
     if (showDistances && !_piecesCapturedThisFrame) {
       float stripW = nSides * max(cellBaseL_px, cellTopL_px);
@@ -878,6 +898,7 @@ PVector getTemplateBBox() {
     float extraLidSpace = max(0, topDim.y - botDim.y);
     float lidSpacing = max(stripH * LID_SPACING_MARGIN, stripH + tabDepth_px + extraLidSpace + 2 * MM_current);
     lidRight   = botDim.x + topDim.x;
+    if (hollowRecess() && !cuboidMode) lidRight += INNER_FLOOR_GAP_MM * MM_current + innerFloorLidDimensions().x;
     lidBottom  = lidSpacing + botDim.y;  // both lids end at lidSpacing + botDim.y
     overallLeft = min(stripMinX, 0);
     bboxW       = max(stripMaxX, lidRight) - overallLeft + gap;
@@ -887,6 +908,7 @@ PVector getTemplateBBox() {
     float extraLidSpace = max(0, lidTopDim.y - lidBaseDim.y);
     float lidSpacing = max(stripH * LID_SPACING_MARGIN, stripH + tabDepth_px + extraLidSpace + 2 * MM_current);
     lidRight   = lidBaseDim.x + lidTopDim.x;
+    if (hollowRecess()) lidRight += INNER_FLOOR_GAP_MM * MM_current + innerFloorLidDimensions().x;
     lidBottom  = lidSpacing + lidBaseDim.y;  // both lids end at lidSpacing + lidBaseDim.y
     overallLeft = min(stripMinX, 0);
     bboxW       = max(stripMaxX, lidRight) - overallLeft + gap;

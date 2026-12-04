@@ -123,10 +123,13 @@ void drawShell3D(PGraphics pg, int idx) {
 // ---------------------------------------------------------------------------
 
 class CutoutHole3D {
-  PVector[] quad;   // corners in the face's own u/v order
-  int face;         // -1 = top lid, else the wall panel
+  PVector[] quad;   // outline in the face's own u/v order: a rig's 4 corners, or a sampled
+                    // rounded rectangle or ellipse from the Cutouts tab
+  int face;         // -1 = top lid, CUTOUT_FACE_BOTTOM = bottom lid, else the wall panel
   boolean fits;
 }
+
+final int CUTOUT_FACE_BOTTOM = -2;
 
 // Every cutout of shape `idx` that actually cuts, placed on the shell through the same frames
 // the flat pattern uses -- so the hole in the preview is the hole in the cut file.
@@ -152,6 +155,8 @@ ArrayList<CutoutHole3D> cutoutHoles3D(int idx, PVector[] botVerts, PVector[] top
     h.fits = p.fits;
     out.add(h);
   }
+  // The Cutouts tab's own cutouts, which every shape's pattern carries (see drawPlan()).
+  out.addAll(cutoutTabHoles3D(botVerts, topVerts));
   return out;
 }
 
@@ -195,7 +200,10 @@ PVector[] liftOffFace(PVector[] q, float d) {
   PVector c = new PVector();
   for (PVector v : q) c.add(v);
   c.div(q.length);
-  PVector nrm = PVector.sub(q[1], q[0]).cross(PVector.sub(q[3], q[0]));
+  // Three points a third of the way round apart: on a sampled curve, neighbours are too
+  // close together to give a steady normal. For a quad this is corners 0, 1 and 2.
+  int a = 0, b = q.length / 3, e = 2 * q.length / 3;
+  PVector nrm = PVector.sub(q[b], q[a]).cross(PVector.sub(q[e], q[a]));
   nrm.normalize();
   if (nrm.dot(c) < 0) nrm.mult(-1);
   PVector off = PVector.mult(nrm, d);
@@ -245,6 +253,7 @@ void drawCasing3D(PGraphics pg, int idx) {
 
   pg.beginShape();
   for (int i = n - 1; i >= 0; i--) pg.vertex(botVerts[i].x, botVerts[i].y, botVerts[i].z);
+  casingHoleContours(pg, holes, CUTOUT_FACE_BOTTOM);
   pg.endShape(CLOSE);
 
   pg.hint(ENABLE_DEPTH_MASK);

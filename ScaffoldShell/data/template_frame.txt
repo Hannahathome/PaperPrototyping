@@ -86,7 +86,8 @@ module rigSupport(
     frustum_height, edge_radius,
     cuboid_width, cuboid_depth, cuboid_height,
     cuboid_offset_x, cuboid_offset_y, cuboid_offset_z, cuboid_rotation,
-    strut_mode = 1, strut_spacing = 15
+    strut_mode = 1, strut_spacing = 15,
+    under_pins = 0, under_spread = 0.6
 ){
     $fn = 16;
     vertex_radius   = edge_radius;
@@ -135,6 +136,18 @@ module rigSupport(
     cuboid_bottom_connectors = [
         for (line = supports) [center_start, line[0]]
     ];
+    // Extra pins under the component: 0 = centre only, 1 = + 4 corners, 2 = 3 x 3 grid.
+    // Each sits under_spread of the way from the centre to the edge.
+    under_signs = under_pins == 1 ? [[-1, -1], [1, -1], [1, 1], [-1, 1]]
+                : under_pins == 2 ? [[-1, -1], [0, -1], [1, -1], [-1, 0],
+                                     [1, 0], [-1, 1], [0, 1], [1, 1]]
+                : [];
+    under_lines = [
+        for (sg = under_signs)
+            let (x = cuboid_offset_x + sg[0] * hx * under_spread,
+                 y = cuboid_offset_y + sg[1] * hy * under_spread)
+            [[x, y, z_support_start], [x, y, z_cuboid_bot]]
+    ];
     union() {
         // Spine + base link sit on the rig axis (rotation-invariant)
         _local_draw_edge(center_start, center_end, edge_radius);
@@ -151,6 +164,10 @@ module rigSupport(
             }
             for (conn = cuboid_bottom_connectors) {
                 _local_draw_edge(conn[0], conn[1], edge_radius);
+            }
+            for (line = under_lines) {
+                _local_draw_edge(line[0], line[1], edge_radius);
+                _local_draw_edge(center_start, line[0], edge_radius);
             }
         }
     }

@@ -51,6 +51,7 @@ Slider sTessDensity;
 // Hollow mode controls
 Toggle tHollowMode;
 Slider sWallThickness;
+Slider sInnerDepth;
 
 // Inner shape controls (for donut lids)
 Toggle tEnableInnerShape;
@@ -654,6 +655,23 @@ void initShapeUI() {
     .align(ControlP5.LEFT, ControlP5.BOTTOM_OUTSIDE)
     .setPaddingX(0);
   sWallThickness.setVisible(hollowMode);
+  y += row;
+
+  // Inner wall depth (shown when hollow mode is enabled): less than the full height makes a
+  // recess in the top, with its own floor and a whole bottom lid. See hollowRecess().
+  sInnerDepth = cp5__prism.addSlider("ui_inner_depth")
+    .setPosition(x, y)
+    .setSize(w, h)
+    .setLabel("Inner wall depth (mm)")
+    .setColorLabel(color(0))
+    .setRange(INNER_WALL_DEPTH_MIN_MM, max(INNER_WALL_DEPTH_MIN_MM + 1, cylinderHeight))
+    .setValue(innerWallDepth > 0 ? innerWallDepth : cylinderHeight)
+    .setDecimalPrecision(1);
+  sInnerDepth.getCaptionLabel()
+    .setFont(uiFont(12))
+    .align(ControlP5.LEFT, ControlP5.BOTTOM_OUTSIDE)
+    .setPaddingX(0);
+  sInnerDepth.setVisible(hollowMode);
   y += row;
   
   // --- INNER SHAPE CONTROLS (for donut lids with different inner polygon) ---
@@ -1605,6 +1623,7 @@ void updateSidebarControlsVisibility() {
   // Hollow / double-wall mode is hidden in workshop mode (and in Kresling mode)
   if (tHollowMode != null) tHollowMode.setVisible(adv && !workshopMode && !kreslingMode);
   if (sWallThickness != null) sWallThickness.setVisible(adv && hollowMode);
+  if (sInnerDepth != null) sInnerDepth.setVisible(adv && hollowMode);
   if (tEnableInnerShape != null) tEnableInnerShape.setVisible(adv && hollowMode);
   if (sInnerSides != null) sInnerSides.setVisible(adv && hollowMode && enableInnerShape);
   if (sInnerScale != null) sInnerScale.setVisible(adv && hollowMode && enableInnerShape);
@@ -2290,6 +2309,8 @@ void controlEvent(ControlEvent e) {
     // Toggle visibility of hollow mode sliders (only if in Shape tab)
     boolean shapeVisible = (sidebar.activeMainTab == MAIN_TAB_SHAPE);
     if (sWallThickness != null) sWallThickness.setVisible(hollowMode && shapeVisible);
+    if (sInnerDepth != null) sInnerDepth.setVisible(hollowMode && shapeVisible);
+    refreshInnerDepthSlider();
     if (tEnableInnerShape != null) tEnableInnerShape.setVisible(hollowMode && shapeVisible);
     if (sInnerSides != null) sInnerSides.setVisible(hollowMode && enableInnerShape && shapeVisible);
     if (sInnerScale != null) sInnerScale.setVisible(hollowMode && enableInnerShape && shapeVisible);
@@ -2298,6 +2319,7 @@ void controlEvent(ControlEvent e) {
     if (hollowMode && !validateHollowModeParameters()) {
       println("[WARNING] Hollow mode parameters are invalid for current geometry");
     }
+    layoutSecondaryToggles();   // place the sliders just shown under the toggle grid
     setParams(false);
     if (shapes != null && selectedShapeIdx < shapes.size()) saveGlobalsTo(shapes.get(selectedShapeIdx));
     redraw();
@@ -2315,6 +2337,16 @@ void controlEvent(ControlEvent e) {
     return;
   }
   
+  if (e.isFrom(sInnerDepth)) {
+    float v = sInnerDepth.getValue();
+    // All the way up is the full height: a fully hollow shape, as before this slider existed.
+    innerWallDepth = (v >= cylinderHeight - 0.05) ? 0 : max(INNER_WALL_DEPTH_MIN_MM, v);
+    setParams(false);
+    if (shapes != null && selectedShapeIdx < shapes.size()) saveGlobalsTo(shapes.get(selectedShapeIdx));
+    redraw();
+    return;
+  }
+
   // --- Inner Shape Events ---
   if (e.isFrom(tEnableInnerShape)) {
     enableInnerShape = tEnableInnerShape.getState();
@@ -2323,6 +2355,7 @@ void controlEvent(ControlEvent e) {
     if (sInnerSides != null) sInnerSides.setVisible(hollowMode && enableInnerShape && shapeVisible);
     if (sInnerScale != null) sInnerScale.setVisible(hollowMode && enableInnerShape && shapeVisible);
     if (sInnerRotation != null) sInnerRotation.setVisible(hollowMode && enableInnerShape && shapeVisible);
+    layoutSecondaryToggles();
     setParams(false);
     if (shapes != null && selectedShapeIdx < shapes.size()) saveGlobalsTo(shapes.get(selectedShapeIdx));
     redraw();
@@ -2774,6 +2807,7 @@ void syncUIToSelectedShape() {
     if (sKreslingSegments != null) sKreslingSegments.setValue(kreslingSegments);
     if (tHollowMode    != null) tHollowMode.setValue(hollowMode ? 1 : 0);
     if (sWallThickness != null) sWallThickness.setValue(wallThickness);
+    refreshInnerDepthSlider();
     if (tEnableInnerShape != null) tEnableInnerShape.setValue(enableInnerShape ? 1 : 0);
     if (sInnerSides    != null) sInnerSides.setValue(nSidesInner);
     if (sInnerScale    != null) sInnerScale.setValue(innerShapeScale);
@@ -3329,8 +3363,22 @@ void applyToModel() {
 
   // Keep the Kresling fold-height slider within the shape's valid (shear-producing) range
   updateKreslingFoldHeightRange();
+  // and the inner wall's depth within the shape's height
+  refreshInnerDepthSlider();
 
   redraw();
+}
+
+// The inner wall depth slider runs up to the shape's height; at the top it means the full
+// height, a fully hollow shape (innerWallDepth = 0). Quietly, so it does not fire an event.
+void refreshInnerDepthSlider() {
+  if (sInnerDepth == null) return;
+  float hMax = max(INNER_WALL_DEPTH_MIN_MM + 1, cylinderHeight);
+  boolean prev = _syncingUI;
+  _syncingUI = true;
+  sInnerDepth.setRange(INNER_WALL_DEPTH_MIN_MM, hMax);
+  sInnerDepth.setValue(innerWallDepth > 0 ? min(innerWallDepth, hMax) : hMax);
+  _syncingUI = prev;
 }
 
 /* View preset helper functions (commented out for now - future reference)
@@ -3563,14 +3611,17 @@ void layoutSecondaryToggles() {
   int gridRows = gridRow + (gridCol > 0 ? 1 : 0);
 
   // Sub-controls stacked in a single column below the grid, only when their parent is on.
+  // A slider's caption hangs below its 20px bar, so a slider needs more than a toggle.
   float y = startY + gridRows * gridRowH + 8;
-  if (sKreslingUnits    != null && sKreslingUnits.isVisible())    { sKreslingUnits.setPosition(col1X, y);    y += row; }
-  if (sKreslingSegments != null && sKreslingSegments.isVisible()) { sKreslingSegments.setPosition(col1X, y); y += row; }
-  if (sWallThickness    != null && sWallThickness.isVisible())    { sWallThickness.setPosition(col1X, y);    y += row; }
-  if (tEnableInnerShape != null && tEnableInnerShape.isVisible()) { tEnableInnerShape.setPosition(col1X, y); y += row; }
-  if (sInnerSides       != null && sInnerSides.isVisible())       { sInnerSides.setPosition(col1X, y);       y += row; }
-  if (sInnerScale       != null && sInnerScale.isVisible())       { sInnerScale.setPosition(col1X, y);       y += row; }
-  if (sInnerRotation    != null && sInnerRotation.isVisible())    { sInnerRotation.setPosition(col1X, y);    y += row; }
+  int sliderRow = row + 12;
+  if (sKreslingUnits    != null && sKreslingUnits.isVisible())    { sKreslingUnits.setPosition(col1X, y);    y += sliderRow; }
+  if (sKreslingSegments != null && sKreslingSegments.isVisible()) { sKreslingSegments.setPosition(col1X, y); y += sliderRow; }
+  if (sWallThickness    != null && sWallThickness.isVisible())    { sWallThickness.setPosition(col1X, y);    y += sliderRow; }
+  if (sInnerDepth       != null && sInnerDepth.isVisible())       { sInnerDepth.setPosition(col1X, y);       y += sliderRow; }
+  if (tEnableInnerShape != null && tEnableInnerShape.isVisible()) { tEnableInnerShape.setPosition(col1X, y); y += row + 4; }
+  if (sInnerSides       != null && sInnerSides.isVisible())       { sInnerSides.setPosition(col1X, y);       y += sliderRow; }
+  if (sInnerScale       != null && sInnerScale.isVisible())       { sInnerScale.setPosition(col1X, y);       y += sliderRow; }
+  if (sInnerRotation    != null && sInnerRotation.isVisible())    { sInnerRotation.setPosition(col1X, y);    y += sliderRow; }
   shapeStackBottomY = y;
 }
 

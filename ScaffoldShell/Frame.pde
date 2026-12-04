@@ -77,6 +77,7 @@ class Rig {
   String preset = "Custom";
   int cutoutFace = RIG_CUT_NONE;   // which face cuts the paper -- see RigCutout.pde
   int cutoutSize = 0;              // index into RIG_CUT_SIZE_NAMES; 0 = Auto
+  int underPins = RIG_UNDER_CENTRE; // pins under the component -- see RIG_UNDER_NAMES
 
   Rig(float w, float d, float h, float ox, float oy, float oz, float rot) {
     this.w = w; this.d = d; this.h = h;
@@ -88,6 +89,7 @@ class Rig {
     r.preset = preset;
     r.cutoutFace = cutoutFace;
     r.cutoutSize = cutoutSize;
+    r.underPins = underPins;
     return r;
   }
 
@@ -106,6 +108,31 @@ class Rig {
       default: rot = v; break;
     }
   }
+}
+
+// Pins under a component, from the floor up to its underside. The centre spine is always
+// there; a flat component (an M5Core lying down) rocks on that one pin, so it can get a pin
+// under each corner, or a 3 x 3 grid. The outer pins sit RIG_UNDER_SPREAD of the way from
+// the centre to the edge, so they stay under the component whatever its size. The same
+// numbers are in rigSupport() in data/template_frame.txt.
+final int RIG_UNDER_CENTRE  = 0;
+final int RIG_UNDER_CORNERS = 1;
+final int RIG_UNDER_GRID    = 2;
+String[] RIG_UNDER_NAMES = { "Centre", "Centre + 4 corners", "3 x 3 grid" };
+final float RIG_UNDER_SPREAD = 0.6;
+
+// The extra pins as (x, y) relative to the rig centre, before yaw. The centre is not included.
+float[][] rigUnderPinLocals(Rig r) {
+  float px = r.w / 2 * RIG_UNDER_SPREAD;
+  float py = r.d / 2 * RIG_UNDER_SPREAD;
+  if (r.underPins == RIG_UNDER_CORNERS) {
+    return new float[][]{ {-px, -py}, {px, -py}, {px, py}, {-px, py} };
+  }
+  if (r.underPins == RIG_UNDER_GRID) {
+    return new float[][]{ {-px, -py}, {0, -py}, {px, -py}, {-px, 0},
+                          {px, 0}, {-px, py}, {0, py}, {px, py} };
+  }
+  return new float[0][];
 }
 
 final int RIG_NPARAM = 7;
@@ -429,6 +456,16 @@ void buildRigGeometry(FrameGeometry g, Rig r, float eR, boolean dualStruts, floa
     g.rigBottomConnectors.add(new PVector[]{ centerStart.copy(), base.copy() });
   }
 
+  // Extra pins under the component, each tied back to the centre along the floor.
+  for (float[] loc : rigUnderPinLocals(r)) {
+    float rx = loc[0] * c - loc[1] * sn;
+    float ry = loc[0] * sn + loc[1] * c;
+    PVector base = new PVector(r.offX + rx, r.offY + ry, g.zBottom);
+    PVector tip  = new PVector(r.offX + rx, r.offY + ry, zCuboidBot);
+    g.rigSpines.add(new PVector[]{ base, tip });
+    g.rigBottomConnectors.add(new PVector[]{ centerStart.copy(), base.copy() });
+  }
+
   g.rigBoxes.add(new float[]{ r.offX, r.offY, zCuboidBot + r.h / 2, r.w, r.d, r.h, r.rot });
 }
 
@@ -481,6 +518,8 @@ void frameApplyRigPreset(FrameSpec f, int presetIdx) {
   float[] wdh = RIG_PRESET_WDH[presetIdx - 1];
   r.w = wdh[0]; r.d = wdh[1]; r.h = wdh[2];
   r.preset = RIG_PRESET_NAMES[presetIdx];
+  // A component lying flat rocks on the centre pin alone, so it starts with corner pins.
+  if (r.preset.endsWith("lying") && r.underPins == RIG_UNDER_CENTRE) r.underPins = RIG_UNDER_CORNERS;
 }
 
 // Which preset the selected rig's dimensions currently match, for the dropdown caption.

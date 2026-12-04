@@ -62,6 +62,26 @@ void mousePressed() {
     }
   }
 
+  // Cutout drag pick. Before the connection, base plate and shape picks: a cutout sits on
+  // top of those, so a press inside it means the cutout -- it used to drag the whole shape.
+  if (!view3DMode && cutouts != null && cutouts.size() > 0) {
+    PVector mMM = screenToPatternMM(mouseX, mouseY);
+    // Transform mouse into lid-rotated coordinate space
+    PVector lidC = getTopLidCenterMM();
+    float angle = -radians(uiTopLidRotation);
+    float dx = mMM.x - lidC.x;
+    float dy = mMM.y - lidC.y;
+    float rmx = lidC.x + dx * cos(angle) - dy * sin(angle);
+    float rmy = lidC.y + dx * sin(angle) + dy * cos(angle);
+    int picked = selectCutoutAt(rmx, rmy);
+    if (picked >= 0) {
+      draggedCutoutIdx = picked;
+      cutoutDragOffset.set(rmx - cutouts.get(picked).x_mm, rmy - cutouts.get(picked).y_mm);
+      syncCutoutPosControls(cutouts.get(picked).x_mm, cutouts.get(picked).y_mm);
+      return;
+    }
+  }
+
   // Wall-connection drag pick — grab the slit ring of a child mounted on a side panel and
   // move it on the page. The 3D view can only offer this when the wall happens to be facing
   // you; here it is always available, and exact.
@@ -127,25 +147,6 @@ void mousePressed() {
       PVector mMM = screenToPatternMM(mouseX, mouseY);
       PVector rp  = shapes.get(draggedShapeIdx).repPositions[draggedRepIdx];
       dragOffset.set(mMM.x - rp.x, mMM.y - rp.y);
-      return;
-    }
-  }
-  
-  // Cutout drag pick — check on canvas in 2D mode
-  if (!view3DMode && cutouts != null && cutouts.size() > 0) {
-    PVector mMM = screenToPatternMM(mouseX, mouseY);
-    // Transform mouse into lid-rotated coordinate space
-    PVector lidC = getTopLidCenterMM();
-    float angle = -radians(uiTopLidRotation);
-    float dx = mMM.x - lidC.x;
-    float dy = mMM.y - lidC.y;
-    float rmx = lidC.x + dx * cos(angle) - dy * sin(angle);
-    float rmy = lidC.y + dx * sin(angle) + dy * cos(angle);
-    int picked = selectCutoutAt(rmx, rmy);
-    if (picked >= 0) {
-      draggedCutoutIdx = picked;
-      cutoutDragOffset.set(rmx - cutouts.get(picked).x_mm, rmy - cutouts.get(picked).y_mm);
-      syncCutoutPosControls(cutouts.get(picked).x_mm, cutouts.get(picked).y_mm);
       return;
     }
   }

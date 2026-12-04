@@ -786,7 +786,14 @@ void drawTrapezoidsPerEdgeHollow(float startX, float startY, float[] edgeTop_px,
   }
   
   int n = min(edgeTop_px.length, edgeBot_px.length);
-  
+
+  // A recess: the inner wall reaches only part way down (see drawTrapezoidsHollow()).
+  float f = hollowInnerFraction();
+  for (int i = 0; i < min(edgeTopInner.length, edgeBotInner.length); i++) {
+    edgeBotInner[i] = edgeTopInner[i] + (edgeBotInner[i] - edgeTopInner[i]) * f;
+  }
+  float hPxInner = hPx * f;
+
   // === OUTER WALL ===
   pushStyle();
   fill(0);
@@ -858,7 +865,8 @@ void drawTrapezoidsPerEdgeHollow(float startX, float startY, float[] edgeTop_px,
   float savedArrowheadFlare_top = arrowheadFlare_top_px;
   float savedTabDepth = tabDepth_px;
   float savedNeckDepth = neckDepth_px;
-  
+  float[] savedSide = pushInnerWallSideFlaps(hPxInner);
+
   flapDepth_px = innerFlapDepth;
   tabInset_bot_px = innerTabInset_bot;
   tabInset_top_px = innerTabInset_top;
@@ -868,15 +876,18 @@ void drawTrapezoidsPerEdgeHollow(float startX, float startY, float[] edgeTop_px,
   neckDepth_px = innerNeckDepth;
   
   innerWallTabsOffset = true;
+  innerFloorTabs = hollowRecess();
 
   // Draw inner wall panels and all features using standard functions
   pushMatrix();
-  drawTrapezoidsPerEdge(innerWallX, innerWallY, edgeTopInner, edgeBotInner, hPx, m, drawTabs);
-  drawTzFoldlinesPerEdge(innerWallX, innerWallY, edgeTopInner, edgeBotInner, hPx, m);
+  drawTrapezoidsPerEdge(innerWallX, innerWallY, edgeTopInner, edgeBotInner, hPxInner, m, drawTabs);
+  drawTzFoldlinesPerEdge(innerWallX, innerWallY, edgeTopInner, edgeBotInner, hPxInner, m);
   popMatrix();
 
   // Restore original parameters
   innerWallTabsOffset = false;
+  innerFloorTabs = false;
+  popInnerWallSideFlaps(savedSide);
   flapDepth_px = savedFlapDepth;
   tabInset_bot_px = savedTabInset_bot;
   tabInset_top_px = savedTabInset_top;

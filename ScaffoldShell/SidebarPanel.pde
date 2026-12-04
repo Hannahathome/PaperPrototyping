@@ -911,99 +911,149 @@ class SidebarPanel {
     popStyle();
   }
 
+  // One layout for drawing and clicking, so the two cannot drift apart. Rects are
+  // {x, y, w, h}. Recomputed on every call: the custom rows come and go with the size choice.
+  float[][] cutSizeBtns = new float[3][], cutShapeBtns = new float[2][];
+  float[] cutWMinus, cutWPlus, cutHMinus, cutHPlus, cutAddBtn;
+  float cutWRowY = -1, cutHRowY = -1, cutRadiusY, cutListY;
+  final String[] CUT_SIZE_LABELS  = { "16 x 16", "50 x 50", "Custom" };
+  final String[] CUT_SHAPE_LABELS = { "Rounded square", "Circle" };
+
+  void layoutCutoutControls() {
+    float sx = x + SIDEBAR_PADDING;
+    float sy = contentY + SIDEBAR_PADDING + 31 + 12 + 25; // below sub-tabs + header
+    float areaWidth = w - 2 * SIDEBAR_PADDING;
+    float btnH = 28;
+
+    float bw3 = (areaWidth - 2 * 6) / 3;
+    for (int i = 0; i < 3; i++) cutSizeBtns[i] = new float[]{ sx + i * (bw3 + 6), sy, bw3, btnH };
+    sy += btnH + 8;
+    float bw2 = (areaWidth - 6) / 2;
+    for (int i = 0; i < 2; i++) cutShapeBtns[i] = new float[]{ sx + i * (bw2 + 6), sy, bw2, btnH };
+    sy += btnH + 10;
+
+    cutWRowY = cutHRowY = -1;
+    if (cutoutSizeOption == CUTOUT_OPT_CUSTOM) {
+      float stepW = 26, stepH = 24;
+      float plusX = sx + areaWidth - stepW;
+      float minusX = plusX - 70 - stepW;
+      cutWRowY = sy;
+      cutWMinus = new float[]{ minusX, sy, stepW, stepH };
+      cutWPlus  = new float[]{ plusX,  sy, stepW, stepH };
+      sy += stepH + 6;
+      cutHRowY = sy;
+      cutHMinus = new float[]{ minusX, sy, stepW, stepH };
+      cutHPlus  = new float[]{ plusX,  sy, stepW, stepH };
+      sy += stepH + 10;
+    }
+    cutRadiusY = sy;
+    sy += 25;
+    cutAddBtn = new float[]{ sx, sy, areaWidth, 30 };
+    sy += 30 + 15;
+    cutListY = sy;
+  }
+
+  boolean overRect(float[] r) {
+    return r != null && mouseX >= r[0] && mouseX <= r[0] + r[2] && mouseY >= r[1] && mouseY <= r[1] + r[3];
+  }
+
+  void drawCutoutButton(float[] r, String label, boolean active) {
+    fill(active ? color(50, 150, 50) : (overRect(r) ? color(120, 120, 130) : color(100, 100, 110)));
+    noStroke();
+    rect(r[0], r[1], r[2], r[3], 4);
+    fill(255);
+    textAlign(CENTER, CENTER);
+    uiText(11);
+    text(label, r[0] + r[2] / 2, r[1] + r[3] / 2);
+  }
+
+  void drawCutoutStepRow(float rowY, float[] minus, float[] plus, String label, float v) {
+    float sx = x + SIDEBAR_PADDING;
+    fill(40);
+    textAlign(LEFT, CENTER);
+    uiText(12);
+    text(label, sx, rowY + minus[3] / 2);
+    drawCutoutButton(minus, "-", false);
+    drawCutoutButton(plus, "+", false);
+    fill(0);
+    textAlign(CENTER, CENTER);
+    uiText(12);
+    text(cutoutMM(v) + " mm", (minus[0] + minus[2] + plus[0]) / 2, rowY + minus[3] / 2);
+  }
+
   // ---------------------------------------------------------------------------
   // Cutout Controls (drawn in Print/View tab)
   // ---------------------------------------------------------------------------
-  
+
   void drawCutoutControls() {
     pushStyle();
-    
+    layoutCutoutControls();
+
     float sx = x + SIDEBAR_PADDING;
-    float sy = contentY + SIDEBAR_PADDING + 31 + 12; // Below sub-tab buttons
     float areaWidth = w - 2 * SIDEBAR_PADDING;
-    
+
     // Section header
     fill(0);
     textAlign(LEFT, TOP);
     uiText(15);
-    text("CUTOUTS", round(sx), round(sy));
-    sy += 25;
-    
-    // Size selection buttons (24mm / 54mm)
-    float btnW = (areaWidth - 10) / 2;
-    float btnH = 28;
-    
-    // 24mm button
-    boolean is24 = (cutoutSizeOption == 0);
-    boolean hover24 = mouseX >= sx && mouseX <= sx + btnW &&
-                      mouseY >= sy && mouseY <= sy + btnH;
-    fill(is24 ? color(50, 150, 50) : (hover24 ? color(120, 120, 130) : color(100, 100, 110)));
-    noStroke();
-    rect(sx, sy, btnW, btnH, 4);
-    fill(255);
-    textAlign(CENTER, CENTER);
-    uiText(11);
-    text("16 x 16 mm", sx + btnW/2, sy + btnH/2);
-    
-    // 54mm button
-    boolean is54 = (cutoutSizeOption == 1);
-    float btn54X = sx + btnW + 10;
-    boolean hover54 = mouseX >= btn54X && mouseX <= btn54X + btnW &&
-                      mouseY >= sy && mouseY <= sy + btnH;
-    fill(is54 ? color(50, 150, 50) : (hover54 ? color(120, 120, 130) : color(100, 100, 110)));
-    rect(btn54X, sy, btnW, btnH, 4);
-    fill(255);
-    text("50 x 50 mm", btn54X + btnW/2, sy + btnH/2);
-    sy += btnH + 10;
-    
+    text("CUTOUTS", round(sx), round(contentY + SIDEBAR_PADDING + 31 + 12));
+
+    for (int i = 0; i < 3; i++) drawCutoutButton(cutSizeBtns[i], CUT_SIZE_LABELS[i], cutoutSizeOption == i);
+    drawCutoutButton(cutShapeBtns[0], CUT_SHAPE_LABELS[0], !cutoutCircle);
+    drawCutoutButton(cutShapeBtns[1], CUT_SHAPE_LABELS[1], cutoutCircle);
+
+    if (cutWRowY >= 0) {
+      drawCutoutStepRow(cutWRowY, cutWMinus, cutWPlus, "Width", cutoutCustomW);
+      drawCutoutStepRow(cutHRowY, cutHMinus, cutHPlus, "Height", cutoutCustomH);
+    }
+
     // Corner radius display
     fill(80);
     textAlign(LEFT, CENTER);
     uiText(11);
-    text("Corner radius: " + nf(cutoutCornerRadius, 0, 1) + " mm", sx, sy + 8);
-    sy += 25;
-    
+    text(cutoutCircle ? "Circle: no corner radius"
+                      : "Corner radius: " + nf(cutoutCornerRadius, 0, 1) + " mm", sx, cutRadiusY + 8);
+
     // Add cutout button
-    float addBtnW = areaWidth;
-    float addBtnH = 30;
-    boolean addHover = mouseX >= sx && mouseX <= sx + addBtnW &&
-                       mouseY >= sy && mouseY <= sy + addBtnH;
-    fill(addHover ? color(60, 180, 60) : color(50, 150, 50));
+    float[] a = cutAddBtn;
+    fill(overRect(a) ? color(60, 180, 60) : color(50, 150, 50));
     noStroke();
-    rect(sx, sy, addBtnW, addBtnH, 4);
+    rect(a[0], a[1], a[2], a[3], 4);
     fill(255);
     textAlign(CENTER, CENTER);
     uiText(12);
-    text("+ ADD CUTOUT", sx + addBtnW/2, sy + addBtnH/2);
-    sy += addBtnH + 15;
-    
+    text("+ ADD CUTOUT", a[0] + a[2]/2, a[1] + a[3]/2);
+
     // List of existing cutouts
+    float sy = cutListY;
     fill(0);
     textAlign(LEFT, TOP);
     uiText(12);
-    text("Placed cutouts: " + cutouts.size(), sx, sy);
+    text("Placed cutouts: " + cutouts.size()
+         + (selectedCutoutIndex >= 0 ? "   (the buttons above change #" + (selectedCutoutIndex + 1) + ")" : ""),
+         sx, sy);
     sy += 20;
-    
+
     // Draw each cutout entry with position info and delete button
     for (int i = 0; i < cutouts.size(); i++) {
       Cutout c = cutouts.get(i);
       float rowH = 26;
       float rowY = sy + i * (rowH + 4);
-      
+
       // Highlight selected
       if (i == selectedCutoutIndex) {
         fill(220, 230, 255);
         noStroke();
         rect(sx, rowY, areaWidth, rowH, 3);
       }
-      
+
       // Cutout info
       fill(i == selectedCutoutIndex ? color(0, 60, 180) : color(60));
       textAlign(LEFT, CENTER);
       uiText(10);
-      String info = "#" + (i+1) + "  " + nf(c.size_mm, 0, 0) + "mm  X:" + nf(c.x_mm, 0, 1) + "  Y:" + nf(c.y_mm, 0, 1);
+      String info = "#" + (i+1) + "  " + c.sizeLabel() + "  X:" + nf(c.x_mm, 0, 1) + "  Y:" + nf(c.y_mm, 0, 1);
       text(info, sx + 4, rowY + rowH/2);
-      
+
       // Delete button
       float delX = sx + areaWidth - 24;
       float delH = 20;
@@ -1018,59 +1068,65 @@ class SidebarPanel {
       uiText(10);
       text("X", delX + 12, delY + delH/2);
     }
-    
+
     popStyle();
   }
-  
+
   // Handle cutout control clicks (called from mousePressed)
   boolean handleCutoutControlClick() {
     if (activeMainTab != MAIN_TAB_PRINT) return false;
-    
+    layoutCutoutControls();
+
     float sx = x + SIDEBAR_PADDING;
-    float sy = contentY + SIDEBAR_PADDING + 31 + 12 + 25; // Match drawCutoutControls layout (below sub-tabs + header)
     float areaWidth = w - 2 * SIDEBAR_PADDING;
-    float btnW = (areaWidth - 10) / 2;
-    float btnH = 28;
-    
-    // Check 24mm button
-    if (mouseX >= sx && mouseX <= sx + btnW &&
-        mouseY >= sy && mouseY <= sy + btnH) {
-      cutoutSizeOption = 0;
-      println("[Cutout] Size set to 16x16mm");
-      return true;
+
+    for (int i = 0; i < 3; i++) {
+      if (overRect(cutSizeBtns[i])) {
+        cutoutSizeOption = i;
+        applyCutoutSettingsToSelected();
+        return true;
+      }
     }
-    
-    // Check 54mm button
-    float btn54X = sx + btnW + 10;
-    if (mouseX >= btn54X && mouseX <= btn54X + btnW &&
-        mouseY >= sy && mouseY <= sy + btnH) {
-      cutoutSizeOption = 1;
-      println("[Cutout] Size set to 50x50mm");
-      return true;
+    for (int i = 0; i < 2; i++) {
+      if (overRect(cutShapeBtns[i])) {
+        cutoutCircle = (i == 1);
+        applyCutoutSettingsToSelected();
+        return true;
+      }
     }
-    sy += btnH + 10 + 25; // Skip corner radius row
-    
+    if (cutWRowY >= 0) {
+      // Half a millimetre a click, 5 with Shift.
+      float step = (mouseEvent != null && mouseEvent.isShiftDown()) ? 5 : 0.5;
+      boolean hit = true;
+      if (overRect(cutWMinus))      cutoutCustomW = max(1, cutoutCustomW - step);
+      else if (overRect(cutWPlus))  cutoutCustomW = min(500, cutoutCustomW + step);
+      else if (overRect(cutHMinus)) cutoutCustomH = max(1, cutoutCustomH - step);
+      else if (overRect(cutHPlus))  cutoutCustomH = min(500, cutoutCustomH + step);
+      else hit = false;
+      if (hit) {
+        applyCutoutSettingsToSelected();
+        return true;
+      }
+    }
+
     // Check Add button
-    float addBtnW = areaWidth;
-    float addBtnH = 30;
-    if (mouseX >= sx && mouseX <= sx + addBtnW &&
-        mouseY >= sy && mouseY <= sy + addBtnH) {
-      // Add cutout centered on the top lid
-      PVector lidCenter = getTopLidCenterMM();
-      float cutSize = getActiveCutoutSize();
-      float defaultX = lidCenter.x - cutSize / 2.0;
-      float defaultY = lidCenter.y - cutSize / 2.0;
+    if (overRect(cutAddBtn)) {
+      // Add cutout centered on the top lid -- on the polygon's own centre, which for an
+      // odd or pointy-sided lid is not the middle of its bounding box (getTopLidCenterMM()).
+      PVector lidCenter = topLidLocalToPatternMM(new PVector(0, 0));
+      float defaultX = lidCenter.x - getActiveCutoutW() / 2.0;
+      float defaultY = lidCenter.y - getActiveCutoutH() / 2.0;
       addCutout(defaultX, defaultY);
       syncCutoutPosControls(defaultX, defaultY);
       return true;
     }
-    sy += addBtnH + 15 + 20; // Skip header
-    
+    float sy = cutListY + 20; // Skip header
+
     // Check cutout list entries (select or delete)
     for (int i = 0; i < cutouts.size(); i++) {
       float rowH = 26;
       float rowY = sy + i * (rowH + 4);
-      
+
       // Check delete button
       float delX = sx + areaWidth - 24;
       float delH = 20;
@@ -1085,7 +1141,7 @@ class SidebarPanel {
         }
         return true;
       }
-      
+
       // Check row click (select)
       if (mouseX >= sx && mouseX <= sx + areaWidth - 28 &&
           mouseY >= rowY && mouseY <= rowY + rowH) {
@@ -1093,11 +1149,12 @@ class SidebarPanel {
         deselectAllCutoutsExcept(i);
         // Sync position controls with the selected cutout
         Cutout sel = cutouts.get(i);
+        loadCutoutSettingsFrom(sel);
         syncCutoutPosControls(sel.x_mm, sel.y_mm);
         return true;
       }
     }
-    
+
     return false;
   }
 
