@@ -18,8 +18,10 @@
 //
 // Files:
 //   Geometry.pde  shell vertices + the scaffold geometry (ported from ScaffoldShell/Frame.pde)
+//   SnapFit.pde   snap-fit rigs (ported from ScaffoldShellSnap/SnapFit.pde)
 //   Camera.pde    the shared orbit / pan / zoom
 //   Render.pde    drawing the three panels
+//   Dimensions.pde  the toggleable dimensions overlay
 //   UI.pde        the ControlP5 sidebar
 //   Export.pde    high-resolution PNG
 
@@ -44,6 +46,8 @@ final color CLR_RIG        = color(112, 112, 112);   // rig posts, spines, conne
 final color CLR_ACCENT     = color(30, 30, 200);     // the blue: component box outlines
 final color CLR_BOX        = color(205, 210, 240);   // component box faces
 final float BOX_ALPHA      = 70;
+final color CLR_HALF       = color(70, 95, 225);    // wall struts' flat half-section cut, when highlighted
+final color CLR_TAB        = color(222, 226, 240);   // inner flaps: paper, tinted toward the accent
 final color CLR_TAG        = color(85, 85, 85);      // panel letter tag and rule
 final color CLR_TAG_TEXT   = color(255);
 
@@ -64,6 +68,8 @@ float   bottomDiameter = 80;
 float   shellHeight    = 60;
 boolean showTopLid     = true;
 boolean showBottomLid  = true;
+boolean showInnerFlaps = false;   // the wall panels' top and bottom tabs, folded in under the lids
+float   tabDepth       = 10;      // ScaffoldShell's default; clamped as there (Geometry.pde)
 
 // ---------------------------------------------------------------------------
 // Scaffold (mm)
@@ -73,6 +79,7 @@ float   strutRadius  = 1.0;
 float   clearance    = 0.4;
 boolean dualStruts   = false;
 float   strutSpacing = 15;
+boolean highlightHalfSections = false;   // wall struts' flat cut in blue
 float   wallFlapLength = 8;   // wedge flap at the top of each wall strut (ScaffoldShell's default)
 
 ArrayList<Rig> rigs = new ArrayList<Rig>();
@@ -86,6 +93,7 @@ final int MAX_RIGS = 4;
 boolean orthoView    = false;
 boolean showRigBoxes = true;
 boolean showLabels   = true;
+boolean showDimensions = false;   // the parameter overlay (Dimensions.pde)
 float   overlayAlpha = 90;    // assembly panel; the Shell panel is always opaque
 float   edgeWeight   = 1.0;   // screen pixels; scaled up with the export
 
@@ -117,7 +125,7 @@ final String[] PANEL_FILES  = { "shell", "scaffold", "assembly" };
 PGraphics[] panelBufs = new PGraphics[3];
 int panelX0, panelY0, panelW, panelH;
 
-PFont fontTitle, fontHeader, fontBody, fontLabel;
+PFont fontTitle, fontHeader, fontBody, fontLabel, fontDim;
 
 void settings() {
   size(1500, 850, P3D);
@@ -133,6 +141,7 @@ void setup() {
   fontHeader = createFont("SansSerif.bold", 11, true);
   fontBody   = createFont("SansSerif", 11, true);
   fontLabel  = createFont("SansSerif.bold", 32, true);   // drawn smaller; large for sharp exports
+  fontDim    = createFont("SansSerif", 32, true);        // dimension labels, likewise
 
   rigs.add(new Rig(24, 24, 10, 0, 0, 8, 0));
 
@@ -220,9 +229,12 @@ void drawPanelWarnings(FrameGeometry fg) {
     if (!fg.valid) {
       fill(CLR_WARN);
       text("No scaffold: " + fg.problem, x, y);
-    } else if (fg.highestRigTop > fg.zTop + 0.01) {
+    } else {
+      ArrayList<String> warn = new ArrayList<String>();
+      if (fg.highestRigTop > fg.zTop + 0.01) warn.add("A rig sticks out of the top of the shell");
+      warn.addAll(fg.snapProblems);
       fill(CLR_WARN);
-      text("A rig sticks out of the top of the shell", x, y);
+      for (int w = 0; w < warn.size(); w++) text(warn.get(w), x, y + w * 15);
     }
   }
 }
@@ -241,5 +253,7 @@ void keyPressed() {
     exportRequested = true;
   } else if (key == 'o' || key == 'O') {
     cp5.getController("orthoView").setValue(orthoView ? 0 : 1);
+  } else if (key == 'd' || key == 'D') {
+    cp5.getController("showDimensions").setValue(showDimensions ? 0 : 1);
   }
 }

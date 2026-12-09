@@ -34,6 +34,7 @@
 class Rig {
   float w, d, h, offX, offY, offZ, rot;
   String preset = "Custom";
+  int holdMode = RIG_HOLD_POSTS;   // posts, or a snap-fit (SnapFit.pde)
 
   Rig(float w, float d, float h, float ox, float oy, float oz, float rot) {
     this.w = w; this.d = d; this.h = h;
@@ -91,6 +92,9 @@ float framePhaseDeg(int n) {
 class ShellGeometry {
   int n;
   PVector[] bot, top;
+  ArrayList<PVector[]> botTabs = new ArrayList<PVector[]>();   // inner flaps, folded in (FS)
+  ArrayList<PVector[]> topTabs = new ArrayList<PVector[]>();
+  float tabDepthUsed;                                           // after the clamps below
 }
 
 ShellGeometry buildShellGeometry() {
@@ -98,7 +102,70 @@ ShellGeometry buildShellGeometry() {
   s.n = max(3, sides);
   s.bot = polygonRing(s.n, bottomDiameter / 2, -shellHeight / 2);
   s.top = polygonRing(s.n, topDiameter / 2,     shellHeight / 2);
+  buildInnerTabs(s);
   return s;
+}
+
+// ---------------------------------------------------------------------------
+// Inner flaps: the glue tabs on each wall panel's top and bottom edge
+// ---------------------------------------------------------------------------
+//
+// PORTED FROM ScaffoldShell's net (api.pde drawBottomTabContour() / drawTopTabContour(),
+// sizes from Param.pde) -- KEEP IN STEP. Each wall panel has one tab on its bottom edge and
+// one on its top edge, folded 90 degrees inward so it lies flat under the lid. In the net:
+//   - a tab spans HALF its edge (inset = side / 4, tab = 2 x inset), at one end of it;
+//   - a straight neck for tab_neck_ratio (0.8) of the depth, then it narrows by
+//     arrowheadFlare = inset / 3 on each side over the rest;
+//   - depth = tabDepth, clamped to half of either edge and half the panel's slant height.
+// The net draws the shell upside down (bottom edge at the top), so seen upright from outside
+// the BOTTOM tab sits on the LEFT half of its edge and the TOP tab on the RIGHT half --
+// "right" being the direction of increasing angle, vertex i -> i + 1.
+
+final float TAB_NECK_RATIO = 0.8;
+final float TAB_LIFT       = 0.15;   // mm inside the lid plane, so the lid does not hide it
+
+void buildInnerTabs(ShellGeometry s) {
+  int n = s.n;
+  float sideBot = PVector.dist(s.bot[0], s.bot[1]);
+  float sideTop = PVector.dist(s.top[0], s.top[1]);
+  float ap = cos(PI / n);
+  float slant = dist(0, 0, shellHeight, ap * (bottomDiameter - topDiameter) / 2);
+
+  float depth = tabDepth;
+  depth = min(depth, min(sideBot, sideTop) * 0.5);
+  depth = min(depth, slant * 0.5);
+  depth = max(0, depth);
+  s.tabDepthUsed = depth;
+  if (depth <= 0) return;
+
+  for (int i = 0; i < n; i++) {
+    int j = (i + 1) % n;
+    // Bottom: the left half, bot[i] -> its midpoint.
+    s.botTabs.add(innerTab(s.bot[i], s.bot[j], 0, 0.5, depth, sideBot / 4, +TAB_LIFT));
+    // Top: the right half, the midpoint -> top[i + 1].
+    s.topTabs.add(innerTab(s.top[i], s.top[j], 0.5, 1, depth, sideTop / 4, -TAB_LIFT));
+  }
+}
+
+// One tab on edge a -> b, from fraction u0 to u1 of it, folded flat toward the axis.
+PVector[] innerTab(PVector a, PVector b, float u0, float u1, float depth, float inset, float lift) {
+  PVector along = PVector.sub(b, a).normalize();
+  PVector mid = PVector.lerp(a, b, 0.5);
+  PVector in = new PVector(-mid.x, -mid.y, 0).normalize();   // toward the axis, square to the edge
+  PVector pL = PVector.lerp(a, b, u0);
+  PVector pR = PVector.lerp(a, b, u1);
+  float neck = depth * TAB_NECK_RATIO;
+  float flare = inset / 3;
+  PVector[] q = {
+    pL.copy(),
+    PVector.add(pL, PVector.mult(in, neck)),
+    PVector.add(PVector.add(pL, PVector.mult(in, depth)), PVector.mult(along,  flare)),
+    PVector.add(PVector.add(pR, PVector.mult(in, depth)), PVector.mult(along, -flare)),
+    PVector.add(pR, PVector.mult(in, neck)),
+    pR.copy()
+  };
+  for (PVector v : q) v.z += lift;
+  return q;
 }
 
 PVector[] polygonRing(int n, float r, float z) {
@@ -128,6 +195,13 @@ class FrameGeometry {
   ArrayList<float[]>   rigBoxes            = new ArrayList<float[]>();
   ArrayList<PVector>   rigPostBases        = new ArrayList<PVector>();    // sphere at each
   ArrayList<StrutMesh> wallStrutMeshes     = new ArrayList<StrutMesh>();  // solid, trimmed
+
+  // Snap-fit rigs (SnapFit.pde): convex solids as prisms, then the same cut at the shell wall.
+  ArrayList<PVector[]> snapSolids          = new ArrayList<PVector[]>();
+  ArrayList<ArrayList<PVector[]>> snapClipped = new ArrayList<ArrayList<PVector[]>>();
+  ArrayList<PVector[]> snapStruts          = new ArrayList<PVector[]>();  // floor ring
+  ArrayList<PVector>   snapCorners         = new ArrayList<PVector>();    // sphere at each
+  ArrayList<String>    snapProblems        = new ArrayList<String>();
 
   float strutRadius;
   float trimZ0, trimZ1, trimR;   // the top trimming slice: z in [trimZ0, trimZ1], radius trimR
@@ -199,7 +273,13 @@ FrameGeometry buildFrameGeometry() {
     g.floorSpokes.add(new PVector[]{ mid, axis.copy() });
   }
 
-  for (Rig r : rigs) buildRigGeometry(g, r, eR, dualStruts, strutSpacing);
+  for (int i = 0; i < rigs.size(); i++) {
+    Rig r = rigs.get(i);
+    if (r.holdMode == RIG_HOLD_SNAP) buildSnapRigGeometry(g, r, eR, i);
+    else buildRigGeometry(g, r, eR, dualStruts, strutSpacing);
+  }
+  // Snap solids sheared off at the shell wall (the clearance line the cage struts touch).
+  if (!g.snapSolids.isEmpty()) snapClipToShell(g, frameShellPlanes(n, pBotR, pTopR, pH));
 
   // The trim slice cuts the rigs too: a post or spine reaching above zTop loses the part
   // inside the slice (and keeps any part above it, as OpenSCAD would).
