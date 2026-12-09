@@ -18,6 +18,7 @@
 //
 // Files:
 //   Geometry.pde  shell vertices + the scaffold geometry (ported from ScaffoldShell/Frame.pde)
+//   SnapFit.pde   snap-fit rigs (ported from ScaffoldShellSnap/SnapFit.pde)
 //   Camera.pde    the shared orbit / pan / zoom
 //   Render.pde    drawing the three panels
 //   Dimensions.pde  the toggleable dimensions overlay
@@ -45,6 +46,8 @@ final color CLR_RIG        = color(112, 112, 112);   // rig posts, spines, conne
 final color CLR_ACCENT     = color(30, 30, 200);     // the blue: component box outlines
 final color CLR_BOX        = color(205, 210, 240);   // component box faces
 final float BOX_ALPHA      = 70;
+final color CLR_HALF       = color(70, 95, 225);    // wall struts' flat half-section cut, when highlighted
+final color CLR_TAB        = color(222, 226, 240);   // inner flaps: paper, tinted toward the accent
 final color CLR_TAG        = color(85, 85, 85);      // panel letter tag and rule
 final color CLR_TAG_TEXT   = color(255);
 
@@ -65,6 +68,8 @@ float   bottomDiameter = 80;
 float   shellHeight    = 60;
 boolean showTopLid     = true;
 boolean showBottomLid  = true;
+boolean showInnerFlaps = false;   // the wall panels' top and bottom tabs, folded in under the lids
+float   tabDepth       = 10;      // ScaffoldShell's default; clamped as there (Geometry.pde)
 
 // ---------------------------------------------------------------------------
 // Scaffold (mm)
@@ -74,6 +79,7 @@ float   strutRadius  = 1.0;
 float   clearance    = 0.4;
 boolean dualStruts   = false;
 float   strutSpacing = 15;
+boolean highlightHalfSections = false;   // wall struts' flat cut in blue
 float   wallFlapLength = 8;   // wedge flap at the top of each wall strut (ScaffoldShell's default)
 
 ArrayList<Rig> rigs = new ArrayList<Rig>();
@@ -223,9 +229,12 @@ void drawPanelWarnings(FrameGeometry fg) {
     if (!fg.valid) {
       fill(CLR_WARN);
       text("No scaffold: " + fg.problem, x, y);
-    } else if (fg.highestRigTop > fg.zTop + 0.01) {
+    } else {
+      ArrayList<String> warn = new ArrayList<String>();
+      if (fg.highestRigTop > fg.zTop + 0.01) warn.add("A rig sticks out of the top of the shell");
+      warn.addAll(fg.snapProblems);
       fill(CLR_WARN);
-      text("A rig sticks out of the top of the shell", x, y);
+      for (int w = 0; w < warn.size(); w++) text(warn.get(w), x, y + w * 15);
     }
   }
 }

@@ -36,13 +36,18 @@ void renderPanel(PGraphics pg, int kind, ShellGeometry sg, FrameGeometry fg, flo
   pg.sphereDetail(SPHERE_DETAIL);
 
   if (kind == PANEL_SHELL) {
+    if (showInnerFlaps) drawInnerTabs(pg, sg, true);   // inside: seen with a lid off
     drawShell(pg, sg, 255, k);   // opaque: the closed paper enclosure
   } else {
     if (fg.valid) {
       drawScaffold(pg, fg);
+      if (kind == PANEL_ASSEMBLY && showInnerFlaps) drawInnerTabs(pg, sg, false);
       if (showRigBoxes) drawRigBoxes(pg, fg, k);
     }
-    if (kind == PANEL_ASSEMBLY) drawShell(pg, sg, overlayAlpha, k);
+    if (kind == PANEL_ASSEMBLY) {
+      if (!fg.valid && showInnerFlaps) drawInnerTabs(pg, sg, false);
+      drawShell(pg, sg, overlayAlpha, k);
+    }
   }
   if (showDimensions) drawDimensions(pg, kind, sg, fg, k);   // last: flat, on top (Dimensions.pde)
   pg.endDraw();
@@ -108,6 +113,31 @@ void drawShell(PGraphics pg, ShellGeometry s, float alpha, float k) {
   pg.popStyle();
 }
 
+// The inner flaps: each wall's top and bottom glue tab, folded flat under the lids. Opaque,
+// so they read through the see-through shell; outlined in the accent so they stand apart from
+// the lids they lie on. The outline leaves out the fold line, which is the shell's own edge.
+// Lines are drawn a little toward the viewer, so behind an OPAQUE lid (the Shell panel) a
+// tab's outline would show through it: there, a tab under a lid that is shown gets none.
+void drawInnerTabs(PGraphics pg, ShellGeometry s, boolean opaqueShell) {
+  pg.pushStyle();
+  pg.noStroke();
+  pg.fill(CLR_TAB);
+  for (PVector[] t : s.botTabs) polygonP(pg, toP(t), new PVector(0, -1, 0));   // faces up, into the shell
+  for (PVector[] t : s.topTabs) polygonP(pg, toP(t), new PVector(0,  1, 0));   // faces down
+
+  pg.noFill();
+  pg.stroke(CLR_ACCENT);
+  pg.strokeWeight(edgeWeight * 0.75);
+  if (!(opaqueShell && showBottomLid)) for (PVector[] t : s.botTabs) tabOutline(pg, t);
+  if (!(opaqueShell && showTopLid))    for (PVector[] t : s.topTabs) tabOutline(pg, t);
+  pg.popStyle();
+}
+
+// A tab's free edges: from one end of the fold line, round the tip, to the other.
+void tabOutline(PGraphics pg, PVector[] t) {
+  for (int i = 0; i < t.length - 1; i++) lineFS(pg, t[i], t[i + 1]);
+}
+
 // Outward normal of the wall face spanned by a -> b (along the ring) and a -> c (up the wall),
 // pointing away from the shell's axis. Frame space.
 PVector wallNormalFS(PVector a, PVector b, PVector c) {
@@ -141,6 +171,11 @@ void drawScaffold(PGraphics pg, FrameGeometry g) {
   closedStruts(pg, g.rigPosts, r);
   for (PVector v : g.rigPostBases) joint(pg, v, r);
 
+  // Snap-fit rigs (SnapFit.pde): the sheared solids, the floor ring and its corner spheres.
+  closedStruts(pg, g.snapStruts, r);
+  for (PVector v : g.snapCorners) joint(pg, v, r);
+  for (ArrayList<PVector[]> solid : g.snapClipped) drawConvexSolid(pg, solid);
+
   pg.popStyle();
 }
 
@@ -160,20 +195,47 @@ void drawStrutMesh(PGraphics pg, StrutMesh m) {
     n[j][s] = toP(m.nrm[j][s]);
   }
 
-  pg.beginShape(QUADS);
-  for (int j = 0; j < nL - 1; j++) {
-    if (j == m.arcLines - 1) continue;           // seam between the round part and the cut
-    for (int s = 0; s < nS - 1; s++) {
-      quadP(pg, p[j][s], p[j + 1][s], p[j + 1][s + 1], p[j][s + 1],
-                n[j][s], n[j + 1][s], n[j + 1][s + 1], n[j][s + 1]);
+  // Two passes: the round surface, then the flat cut (the half-section), which can be
+  // coloured on its own.
+  for (int pass = 0; pass < 2; pass++) {
+    int j0 = pass == 0 ? 0 : m.arcLines;
+    int j1 = pass == 0 ? m.arcLines - 1 : nL - 1;   // skips the seam between the two
+    pg.pushStyle();
+    if (pass == 1 && highlightHalfSections) pg.fill(CLR_HALF);
+    pg.beginShape(QUADS);
+    for (int j = j0; j < j1; j++) {
+      for (int s = 0; s < nS - 1; s++) {
+        quadP(pg, p[j][s], p[j + 1][s], p[j + 1][s + 1], p[j][s + 1],
+                  n[j][s], n[j + 1][s], n[j + 1][s + 1], n[j][s + 1]);
+      }
     }
+    pg.endShape();
+    pg.popStyle();
   }
-  pg.endShape();
 
   PVector[] foot = new PVector[nL], top = new PVector[nL];
   for (int j = 0; j < nL; j++) { foot[j] = p[j][0]; top[j] = p[j][nS - 1]; }
   polygonP(pg, foot, toP(m.bottomNormal));
   polygonP(pg, top, new PVector(0, -1, 0));      // trimmed top: flat and horizontal
+}
+
+// A convex solid given as faces (frame space). Each face's normal is its winding normal,
+// turned to point away from the solid's centre.
+void drawConvexSolid(PGraphics pg, ArrayList<PVector[]> faces) {
+  PVector c = new PVector();
+  int m = 0;
+  for (PVector[] f : faces) for (PVector v : f) { c.add(v); m++; }
+  if (m == 0) return;
+  c.div(m);
+  for (PVector[] f : faces) {
+    PVector nrm = windingNormal(f);
+    if (nrm.magSq() < 1e-12) continue;
+    PVector fc = new PVector();
+    for (PVector v : f) fc.add(v);
+    fc.div(f.length);
+    if (nrm.dot(PVector.sub(fc, c)) < 0) nrm.mult(-1);
+    polygonP(pg, toP(f), toP(nrm.normalize()));
+  }
 }
 
 // The component each rig carries, as a translucent box.
