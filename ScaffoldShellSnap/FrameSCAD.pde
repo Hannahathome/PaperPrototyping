@@ -295,19 +295,35 @@ void writeFrameAssembly(PrintWriter out, ShapeSpec s, FrameScadParams p) {
 
 // One snap-fit rig. Every setting is written out, so the file says what was printed and the
 // export key (frameScadKey) changes with any of them.
+// Wrapped in an intersection() with the shell's interior, so a rig moved up to the edge is
+// sheared off at the wall instead of poking through the paper (SnapFit.pde, "Shearing").
 void writeSnapRig(PrintWriter out, FrameScadParams p, Rig r, SnapSpec sp) {
   SnapDims d = snapDimsForScad(p, sp, r);   // the beam thickness is sized, not set
-  out.println("    rigSnapFit("
+  out.println("    intersection() {");
+  out.println("      rigSnapFit("
             + scadNum(p.height) + ", " + scadNum(p.strutRadius) + ", "
             + scadNum(r.w) + ", " + scadNum(r.d) + ", " + scadNum(r.h) + ", "
             + scadNum(r.offX) + ", " + scadNum(r.offY) + ", " + scadNum(r.offZ) + ", "
             + scadNum(r.rot) + ",");
-  out.println("      beam_t = " + scadNum(d.beamT) + ", beam_w = " + scadNum(sp.beamW)
+  out.println("        beam_t = " + scadNum(d.beamT) + ", beam_w = " + scadNum(sp.beamW)
             + ", overlap = " + scadNum(sp.overlap) + ",");
-  out.println("      lead_in = " + scadNum(sp.leadInDeg) + ", return_angle = " + scadNum(sp.returnDeg)
+  out.println("        lead_in = " + scadNum(sp.leadInDeg) + ", return_angle = " + scadNum(sp.returnDeg)
             + ", fit = " + scadNum(sp.fit) + ", clamp = " + scadNum(sp.clamp) + ",");
-  out.println("      ledge_arm = " + scadNum(sp.ledgeArm) + ", ledge_w = " + scadNum(sp.ledgeW) + ",");
-  out.println("      lip_t = " + scadNum(sp.lipT) + ", lip_h = " + scadNum(sp.lipH) + ");");
+  out.println("        ledge_arm = " + scadNum(sp.ledgeArm) + ", ledge_w = " + scadNum(sp.ledgeW) + ",");
+  out.println("        lip_t = " + scadNum(sp.lipT) + ", lip_h = " + scadNum(sp.lipH) + ");");
+  writeShellClip(out, p, "      ");
+  out.println("    }");
+}
+
+// The shell's interior (clearance applied), for shearing rigs off at the wall.
+void writeShellClip(PrintWriter out, FrameScadParams p, String indent) {
+  if (p.box) {
+    out.println(indent + "shellClipBox(" + scadNum(p.botL) + ", " + scadNum(p.botW) + ", "
+              + scadNum(p.topL) + ", " + scadNum(p.topW) + ", " + scadNum(p.height) + ");");
+  } else {
+    out.println(indent + "shellClipFrustum(" + scadInt(p.n) + ", " + scadNum(p.botR) + ", "
+              + scadNum(p.topR) + ", " + scadNum(p.height) + ", " + scadNum(p.phaseDeg) + ");");
+  }
 }
 
 // Flat disc subtracted at the top cap plane, so the wall struts are cut off straight rather

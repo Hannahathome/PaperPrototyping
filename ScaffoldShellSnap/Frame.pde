@@ -329,6 +329,9 @@ class FrameGeometry {
   // profile, its second half the same profile at the back, in matching order.
   ArrayList<PVector[]> snapSolids          = new ArrayList<PVector[]>();
   ArrayList<PVector[]> snapStruts          = new ArrayList<PVector[]>();
+  // The same solids sheared off at the shell's inner wall, as polygon faces: what the
+  // preview draws and what the .scad's intersection() prints. See snapClipToShell().
+  ArrayList<ArrayList<PVector[]>> snapClipped = new ArrayList<ArrayList<PVector[]>>();
 
   float strutRadius;
   float zBottom, zTop;       // strut-centreline planes
@@ -395,6 +398,7 @@ FrameGeometry buildFrameGeometry(ShapeSpec s) {
     if (r.holdMode == RIG_HOLD_SNAP) buildSnapRigGeometry(g, r, f);
     else                             buildRigGeometry(g, r, eR, f.dualStruts, f.strutSpacing);
   }
+  snapClipToShell(g, p);
   return g;
 }
 

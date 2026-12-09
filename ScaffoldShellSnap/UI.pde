@@ -110,7 +110,7 @@ float kreslingHapticUIY() {
 // --- Advanced options -------------------------------------------------------------
 // Cuboid mode and the five strip/wall switches live behind a disclosure on the Shape tab,
 // so the main column stays on the controls people reach for every session.
-boolean advancedOpen = false;
+boolean advancedOpen = true;   // open from the start: workshop mode (the default) shows the advanced shapes
 final int ADV_HEADER_H = 26;
 
 // Where the sliders begin, measured from the bottom of the toolbar. The header row now
@@ -120,7 +120,7 @@ final int SHAPE_STACK_TOP = 136;
 
 // First row of the advanced toggle grid.
 float advancedGroupTop() { return advancedHeaderY() + ADV_HEADER_H + 6; }
-float advancedHeaderY()  { return (cuboidMode ? togglesYWhenCuboidOn : togglesYWhenCuboidOff) + TAB_LEN_ROW_H; }
+float advancedHeaderY()  { return (cuboidMode ? togglesYWhenCuboidOn : togglesYWhenCuboidOff) + tabLenRowH(); }
 
 // Bottom of everything the Shape tab lays out, recorded by layoutSecondaryToggles() so the
 // 3D preview can flow below it instead of being pinned to the window bottom.
@@ -131,6 +131,18 @@ float shapeStackBottomY = 0;
 final int TAB_LEN_ROW_H = 52;
 // Tab length presets (mm) offered as quick buttons on the Shape tab.
 final int[] TAB_LEN_PRESETS = {5, 10, 15};
+// Workshop mode hides the TAB LENGTH row and fixes every shape's tabs at this length.
+final float WORKSHOP_TAB_LEN = 10;
+boolean tabLengthRowShown() { return !workshopMode; }
+int tabLenRowH() { return tabLengthRowShown() ? TAB_LEN_ROW_H : 0; }
+
+// Puts every shape (and the live globals) on the workshop tab length.
+void applyWorkshopTabLength() {
+  tabDepth = WORKSHOP_TAB_LEN;
+  if (sTabDepth != null) sTabDepth.setValue(tabDepth);   // keep the hidden slider in sync
+  if (shapes != null) for (ShapeSpec s : shapes) s.tabDepth = WORKSHOP_TAB_LEN;
+  setParams(false);
+}
 
 // Height of the PAGE SIZE section on the print Placement panel (header + button row).
 final int PAGE_SIZE_BLOCK_H = 66;

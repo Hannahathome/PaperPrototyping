@@ -547,15 +547,11 @@ void drawPolygonLidHollow(int numSides, float sideLength, float neckDepth,
   // Tab inset = 1/4 of side length (gives tab width = 1/2 side length)
   float tabInsetInner = sideLengthInner / 4.0;
   
-  // Adaptive tab depth: limit to available radial space to prevent overlap
-  // Use apothem (perpendicular distance from center to edge) as reference
+  // Tab depth: 10mm, limited to the room inside the inner polygon and the wall gap so the
+  // tabs do not overlap (innerTabDepthPx). Two fold lines: one at base, one at wall
+  // thickness - 2x paper thickness.
   float apothemInner = radiusInner * cos(angleIncrementInner / 2.0);
-  float maxTabDepthRadial = apothemInner * 0.9;  // Use 90% of distance to center
-  
-  // Tab depth: ALWAYS 10mm for easy construction (but limited by radial space)
-  // Two fold lines: one at base, one at wall thickness - 2x paper thickness
-  float fixedInnerTabDepth_px = INNER_TAB_DEPTH_MM * MM_current;
-  float tabDepthInner = min(fixedInnerTabDepth_px, maxTabDepthRadial);
+  float tabDepthInner = innerTabDepthPx(apothemInner);   // same as the inner wall strip
   
   // Calculate second fold line position (wall thickness minus 2x paper thickness)
   float foldLineDepth = (wallThickness - 2 * PAPER_THICKNESS_MM) * MM_current;
@@ -725,12 +721,8 @@ void drawPolygonLidVarHollow(float[] sidePx, float neckDepth, float tabInset,
   // Note: for variable polygons, tabInset scales per edge (edgeLength / 4)
   // We'll calculate it per edge below
   
-  // Adaptive tab depth: limit to available radial space
-  // Use a safe fraction of the inner radius
-  float maxTabDepthRadial = RInner * 0.9;  // Use 90% of inner radius
-  // Tab depth must also not exceed wall thickness to ensure proper connection
-  float maxTabDepthWall = wallThickness_px;
-  float tabDepthInner = min(tabDepth_px * 0.9, min(maxTabDepthRadial, maxTabDepthWall));
+  // Tab depth: limited to the room inside the inner polygon and the wall gap (innerTabDepthPx).
+  float tabDepthInner = innerTabDepthPx(minApothemForChords(sidePxInner));   // same as the inner wall strip
   float neckDepthInner = min(neckDepth * 0.9, tabDepthInner * 0.5);  // Neck should be less than tab depth
   
   ang = ang0;
@@ -792,6 +784,36 @@ void drawPolygonLidVarHollow(float[] sidePx, float neckDepth, float tabInset,
 }
 
 //------------------------------------------------------------------------------------
+// INNER WALL TAB DEPTH (hollow mode)
+// The tabs between the inner wall and the donut lid are nominally INNER_TAB_DEPTH_MM deep, but
+// must fit the room they fold into: inward they meet the tabs from the other sides near the
+// centre (limit: 90% of the inner apothem); outward they run into the outer wall (limit: the
+// wall gap less two paper thicknesses). Both limits apply, so it fits whichever way they fold.
+// The inner wall strip and the donut lid both read this, so their tabs always match.
+final float INNER_TAB_MIN_MM = 1.0;   // never thinner than this, however tight the space
+
+float innerTabDepthPx(float innerApothem_px) {
+  float nominal = INNER_TAB_DEPTH_MM * MM_current;
+  float radial  = innerApothem_px * 0.9;
+  float gap     = (wallThickness - 2 * PAPER_THICKNESS_MM) * MM_current;
+  return max(INNER_TAB_MIN_MM * MM_current, min(nominal, min(radial, gap)));
+}
+
+// Apothem of a regular polygon with n sides of length s.
+float regularApothem(float s, int n) {
+  return (s / 2.0) / tan(PI / max(3, n));
+}
+
+// Smallest apothem of a cyclic polygon with these chords (its longest edge sits closest
+// to the centre).
+float minApothemForChords(float[] chords) {
+  float R = solveRadiusForChordSet(chords);
+  float smax = 0;
+  for (float s : chords) smax = max(smax, s);
+  return sqrt(max(0, R * R - sq(smax / 2.0)));
+}
+
+// ---------------------------------------------------------------------------
 // INNER SHAPE GEOMETRY CALCULATORS (for donut lids with different inner shapes)
 //------------------------------------------------------------------------------------
 

@@ -327,8 +327,8 @@ class SidebarPanel {
 
     popStyle();
 
-    // Tab length preset buttons (sit just above the advanced group)
-    drawTabLengthButtons();
+    // Tab length preset buttons (sit just above the advanced group; hidden in workshop mode)
+    if (tabLengthRowShown()) drawTabLengthButtons();
 
     // "Advanced shapes" disclosure
     drawAdvancedHeader();
@@ -1695,7 +1695,7 @@ class SidebarPanel {
       float tlBtnH = 26;
       float tlGap  = 6;
       float tlBtnW = (w - 2 * SIDEBAR_PADDING - 2 * tlGap) / 3;
-      for (int i = 0; i < TAB_LEN_PRESETS.length; i++) {
+      for (int i = 0; tabLengthRowShown() && i < TAB_LEN_PRESETS.length; i++) {
         float bx = x + SIDEBAR_PADDING + i * (tlBtnW + tlGap);
         if (mouseX >= bx && mouseX <= bx + tlBtnW &&
             mouseY >= tlBtnY && mouseY <= tlBtnY + tlBtnH) {

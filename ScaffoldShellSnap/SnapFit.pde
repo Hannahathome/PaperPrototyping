@@ -295,6 +295,119 @@ void buildSnapRigGeometry(FrameGeometry g, Rig r, FrameSpec f) {
   g.rigBoxes.add(new float[]{ r.offX, r.offY, d.zB + r.h / 2, r.w, r.d, r.h, r.rot });
 }
 
+// ---------------------------------------------------------------------------
+// Shearing at the shell wall
+// ---------------------------------------------------------------------------
+// A rig moved up to the edge of the scaffold would poke its corner walls, beams or floor
+// bar out through the paper. Every snap solid is cut off at the shell's inner wall (the
+// clearance line the cage struts touch), so what sticks out is sheared off flat. The
+// .scad does the same with an intersection() against shellClipFrustum() / shellClipBox()
+// in data/template_frame.txt -- keep the two in step.
+
+// The shell's side walls as half-spaces {nx, ny, nz, d}: inside is nx*x + ny*y + nz*z <= d.
+// Frame space, mm. The walls taper linearly from the bottom outline to the top outline.
+ArrayList<float[]> frameShellPlanes(FrameScadParams p) {
+  ArrayList<float[]> planes = new ArrayList<float[]>();
+  float H = p.height;
+  if (p.box) {
+    // x <= L(z)/2 with L(z) = mid + k z, and the same along y.
+    float kL = (p.topL - p.botL) / H / 2, mL = (p.topL + p.botL) / 4;
+    float kW = (p.topW - p.botW) / H / 2, mW = (p.topW + p.botW) / 4;
+    planes.add(new float[]{  1, 0, -kL, mL });
+    planes.add(new float[]{ -1, 0, -kL, mL });
+    planes.add(new float[]{ 0,  1, -kW, mW });
+    planes.add(new float[]{ 0, -1, -kW, mW });
+    return planes;
+  }
+  // Regular polygon, vertex i at i*360/n + phase: face i's normal points between vertices
+  // i and i+1, and its distance is the apothem of the circumradius at that height.
+  float ap = cos(PI / p.n);
+  float k  = (p.topR - p.botR) / H;
+  float rm = (p.topR + p.botR) / 2;
+  for (int i = 0; i < p.n; i++) {
+    float a = radians(i * 360.0 / p.n + p.phaseDeg + 180.0 / p.n);
+    planes.add(new float[]{ cos(a), sin(a), -ap * k, ap * rm });
+  }
+  return planes;
+}
+
+void snapClipToShell(FrameGeometry g, FrameScadParams p) {
+  g.snapClipped.clear();
+  if (g.snapSolids.isEmpty()) return;
+  ArrayList<float[]> planes = frameShellPlanes(p);
+  for (PVector[] solid : g.snapSolids) {
+    ArrayList<PVector[]> faces = snapPrismFaces(solid);
+    for (float[] pl : planes) {
+      faces = snapClipConvex(faces, pl);
+      if (faces.isEmpty()) break;
+    }
+    if (!faces.isEmpty()) g.snapClipped.add(faces);
+  }
+}
+
+// A prism (front profile, then back) as polygon faces: the sides, then both caps.
+ArrayList<PVector[]> snapPrismFaces(PVector[] fs) {
+  ArrayList<PVector[]> faces = new ArrayList<PVector[]>();
+  int k = fs.length / 2;
+  for (int i = 0; i < k; i++) {
+    int j = (i + 1) % k;
+    faces.add(new PVector[]{ fs[i].copy(), fs[j].copy(), fs[j + k].copy(), fs[i + k].copy() });
+  }
+  PVector[] front = new PVector[k], back = new PVector[k];
+  for (int i = 0; i < k; i++) { front[i] = fs[i].copy(); back[i] = fs[i + k].copy(); }
+  faces.add(front);
+  faces.add(back);
+  return faces;
+}
+
+// Cuts a convex solid, given as faces, by one half-space and closes the cut with a cap.
+ArrayList<PVector[]> snapClipConvex(ArrayList<PVector[]> faces, float[] pl) {
+  final float EPS = 1e-4;
+  ArrayList<PVector[]> out = new ArrayList<PVector[]>();
+  ArrayList<PVector> cut = new ArrayList<PVector>();
+  boolean clipped = false;
+  for (PVector[] f : faces) {
+    ArrayList<PVector> poly = new ArrayList<PVector>();
+    for (int i = 0; i < f.length; i++) {
+      PVector a = f[i], b = f[(i + 1) % f.length];
+      float da = pl[0] * a.x + pl[1] * a.y + pl[2] * a.z - pl[3];
+      float db = pl[0] * b.x + pl[1] * b.y + pl[2] * b.z - pl[3];
+      if (da <= EPS) poly.add(a);
+      else clipped = true;
+      if ((da < -EPS && db > EPS) || (da > EPS && db < -EPS)) {
+        PVector x = PVector.lerp(a, b, da / (da - db));
+        poly.add(x);
+        cut.add(x);
+      } else if (abs(da) <= EPS) {
+        cut.add(a);
+      }
+    }
+    if (poly.size() >= 3) out.add(poly.toArray(new PVector[0]));
+  }
+  if (!clipped) return faces;
+  if (cut.size() >= 3) out.add(snapOrderOnPlane(cut, pl));
+  return out;
+}
+
+// Points on one plane, ordered around their centroid so they make a convex polygon.
+PVector[] snapOrderOnPlane(ArrayList<PVector> pts, float[] pl) {
+  PVector n = new PVector(pl[0], pl[1], pl[2]).normalize();
+  PVector c = new PVector();
+  for (PVector q : pts) c.add(q);
+  c.div(pts.size());
+  PVector u = abs(n.z) < 0.9 ? new PVector(0, 0, 1).cross(n) : new PVector(1, 0, 0).cross(n);
+  u.normalize();
+  PVector v = n.cross(u);
+  final PVector cc = c, uu = u, vv = v;
+  java.util.Collections.sort(pts, new java.util.Comparator<PVector>() {
+    public int compare(PVector a, PVector b) {
+      PVector da = PVector.sub(a, cc), db = PVector.sub(b, cc);
+      return Float.compare(atan2(da.dot(vv), da.dot(uu)), atan2(db.dot(vv), db.dot(uu)));
+    }
+  });
+  return pts.toArray(new PVector[0]);
+}
+
 // An axis-aligned (y, z) rectangle, as a profile.
 float[][] snapRect(float y0, float y1, float z0, float z1) {
   return new float[][]{ {y0, z0}, {y1, z0}, {y1, z1}, {y0, z1} };

@@ -75,7 +75,7 @@ void drawFrameWireframe(PGraphics pg, int idx) {
 
   pg.fill(FRAME_COL_SNAP);
   for (PVector[] e : g.snapStruts) frameCylinder(pg, e[0], e[1], rPx);
-  for (PVector[] solid : g.snapSolids) frameSolid(pg, solid);
+  for (ArrayList<PVector[]> solid : g.snapClipped) frameFaces(pg, solid);
 
   drawFrameRigBoxes(pg, s, g, isSelected);
 
@@ -164,6 +164,18 @@ void frameSolid(PGraphics pg, PVector[] fs) {
   for (int cap = 0; cap < 2; cap++) {
     pg.beginShape();
     for (int i = 0; i < k; i++) pg.vertex(p[i + cap * k].x, p[i + cap * k].y, p[i + cap * k].z);
+    pg.endShape(CLOSE);
+  }
+}
+
+// A clipped snap-fit solid (SnapFit.pde snapClipToShell): a list of planar polygon faces.
+void frameFaces(PGraphics pg, ArrayList<PVector[]> faces) {
+  for (PVector[] f : faces) {
+    pg.beginShape();
+    for (PVector v : f) {
+      PVector q = frameToLocalPx(v);
+      pg.vertex(q.x, q.y, q.z);
+    }
     pg.endShape(CLOSE);
   }
 }

@@ -795,10 +795,11 @@ void drawTrapezoidsPerEdgeHollow(float startX, float startY, float[] edgeTop_px,
   text("OUTER WALL", startX, startY - 20);
   popStyle();
   
-  // Draw outer wall panels and all features using standard functions
+  // Draw outer wall panels. Only the outline: drawPlan() draws the outer wall's fold lines
+  // itself, right after this call, as it does for a single wall. Drawing them here too put
+  // every fold in the cut file twice, so the cutter went over it twice.
   pushMatrix();
   drawTrapezoidsPerEdge(startX, startY, edgeTop_px, edgeBot_px, hPx, m, drawTabs);
-  drawTzFoldlinesPerEdge(startX, startY, edgeTop_px, edgeBot_px, hPx, m);
   popMatrix();
   
   // === INNER WALL ===
@@ -835,9 +836,10 @@ void drawTrapezoidsPerEdgeHollow(float startX, float startY, float[] edgeTop_px,
   float innerArrowheadFlare_bot = innerTabInset_bot / 3.0;  // arrowheadFlare = tabInset / 3
   float innerArrowheadFlare_top = innerTabInset_top / 3.0;
   
-  // Tab depth: ALWAYS 10mm for easy construction
-  // A fold line will be added at wall thickness
-  float innerTabDepth = INNER_TAB_DEPTH_MM * MM_current;
+  // Tab depth: 10mm, unless the inner polygon or the wall gap is too small for it
+  // (innerTabDepthPx in api.pde; the donut lid uses the same).
+  float innerTabDepth = innerTabDepthPx(min(minApothemForChords(edgeTopInner),
+                                            minApothemForChords(edgeBotInner)));
   
   // Scale neck depth proportionally
   float scaleRatio = innerTabDepth / tabDepth_px;

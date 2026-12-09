@@ -265,6 +265,27 @@ module rigSnapFit(
             %cube([cuboid_width, cuboid_depth, cuboid_height], center = true);
 }
 
+// The shell's interior, clearance applied, for shearing a rig off at the wall: a snap-fit
+// rig moved up to the edge would otherwise poke its corners out through the paper. Run a
+// margin past the top and bottom along the same taper, so only the side walls cut.
+// Same polygon as frustumCage (vertex i at i * 360 / n + phase). SnapFit.pde clips the
+// preview the same way -- keep the two in step.
+module shellClipFrustum(n, bottom_radius, top_radius, height, phase, margin = 2) {
+    k = (top_radius - bottom_radius) / height;
+    rotate([0, 0, phase])
+        cylinder(h = height + 2 * margin, r1 = bottom_radius - k * margin,
+                 r2 = top_radius + k * margin, center = true, $fn = n);
+}
+
+module shellClipBox(bottom_length, bottom_width, top_length, top_width, height, margin = 2) {
+    kl = (top_length - bottom_length) / height;
+    kw = (top_width  - bottom_width)  / height;
+    l0 = bottom_length - kl * margin;  w0 = bottom_width - kw * margin;
+    l1 = top_length    + kl * margin;  w1 = top_width    + kw * margin;
+    linear_extrude(height = height + 2 * margin, center = true, scale = [l1 / l0, w1 / w0])
+        square([l0, w0], center = true);
+}
+
 function _snap_rect(y0, y1, z0, z1) = [[y0, z0], [y1, z0], [y1, z1], [y0, z1]];
 
 // A (y, z) profile extruded along x from x0 to x1.

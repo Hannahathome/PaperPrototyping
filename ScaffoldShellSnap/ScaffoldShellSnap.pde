@@ -47,7 +47,7 @@ int selectedShapeIdx = 0;           // Index of the currently selected / edited 
 // --- Bar Assembly mode ---
 BarAssembly activeAssembly = null;     // Current assembly definition
 boolean assemblyMode = false;          // True while in assembly mode
-boolean workshopMode = false;          // True = simplified "workshop" UI (hides Assembly button)
+boolean workshopMode = true;           // True = simplified "workshop" UI (hides Assembly button). The default at start-up
 boolean assemblyShowTemplate = false;  // True = show flat template, false = show 3D view
 boolean assemblyTrueColor = false;     // True = use shape's own colour/texture in 3D assembly view
 // Assembly piece drag (0=strip, 1=bottomLid, 2=topLid, -1=none)

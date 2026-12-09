@@ -810,9 +810,9 @@ void drawMini3DView() {
 // Helper function to check if mouse is inside mini 3D view
 // The sidebar 3D preview rectangle, as {x, y, w, h}, or null when there is no room for it.
 //
-// It used to be pinned to the window bottom while the control stack grew from the top, so the
-// two met and overlapped on any window shorter than ~900px. It now flows below whatever the
-// Shape tab last laid out, and shrinks (then disappears) when the column runs out of height.
+// Anchored to the bottom of the column. The space it may use is what the Shape tab leaves
+// below its controls (shapeStackBottomY), so it shrinks (then disappears) rather than
+// overlapping them when the column runs out of height.
 // Both the drawing and the hit test read this one function; they used to compute it separately.
 float[] mini3DViewRect() {
   if (view3DMode || kreslingMode) return null;
@@ -827,7 +827,8 @@ float[] mini3DViewRect() {
   if (size < MINI_MIN) return null;   // not enough column left - hide rather than overlap
 
   float mx = SIDEBAR_PADDING + (LEFT_SIDEBAR_WIDTH - SIDEBAR_PADDING * 2 - size) / 2;
-  return new float[] { mx, top, size, size };
+  float my = height - SIDEBAR_PADDING - size;   // anchored to the bottom
+  return new float[] { mx, my, size, size };
 }
 
 boolean isMouseInMini3DView() {
@@ -1028,23 +1029,12 @@ void drawPrismWireframe(PGraphics pg) {
           pg.endShape(CLOSE);
         }
       } else {
-        // Different vertex counts - map proportionally with triangles
-        for (int i = 0; i < topVerts.length; i++) {
-          int nextOuter = (i + 1) % topVerts.length;
-          float outerRatio = (float)i / topVerts.length;
-          int innerIdx = ((int)(outerRatio * topVertsInner.length)) % topVertsInner.length;
-          int innerIdxNext = (innerIdx + 1) % topVertsInner.length;
-          
-          pg.beginShape(TRIANGLES);
-          pg.vertex(topVerts[i].x, topVerts[i].y, topVerts[i].z);
-          pg.vertex(topVerts[nextOuter].x, topVerts[nextOuter].y, topVerts[nextOuter].z);
-          pg.vertex(topVertsInner[innerIdx].x, topVertsInner[innerIdx].y, topVertsInner[innerIdx].z);
-          
-          pg.vertex(topVerts[nextOuter].x, topVerts[nextOuter].y, topVerts[nextOuter].z);
-          pg.vertex(topVertsInner[innerIdxNext].x, topVertsInner[innerIdxNext].y, topVertsInner[innerIdxNext].z);
-          pg.vertex(topVertsInner[innerIdx].x, topVertsInner[innerIdx].y, topVertsInner[innerIdx].z);
-          pg.endShape();
+        // Different vertex counts: triangulate the ring (donutRingTriangles)
+        pg.beginShape(TRIANGLES);
+        for (PVector[] t : donutRingTriangles(topVerts, topVertsInner, true)) {
+          for (PVector v : t) pg.vertex(v.x, v.y, v.z);
         }
+        pg.endShape();
       }
     } else {
       // Draw solid top
@@ -1084,23 +1074,12 @@ void drawPrismWireframe(PGraphics pg) {
           pg.endShape(CLOSE);
         }
       } else {
-        // Different vertex counts - map proportionally with triangles
-        for (int i = 0; i < botVerts.length; i++) {
-          int nextOuter = (i + 1) % botVerts.length;
-          float outerRatio = (float)i / botVerts.length;
-          int innerIdx = ((int)(outerRatio * botVertsInner.length)) % botVertsInner.length;
-          int innerIdxNext = (innerIdx + 1) % botVertsInner.length;
-          
-          pg.beginShape(TRIANGLES);
-          pg.vertex(botVerts[i].x, botVerts[i].y, botVerts[i].z);
-          pg.vertex(botVertsInner[i].x, botVertsInner[i].y, botVertsInner[i].z);
-          pg.vertex(botVerts[nextOuter].x, botVerts[nextOuter].y, botVerts[nextOuter].z);
-          
-          pg.vertex(botVerts[nextOuter].x, botVerts[nextOuter].y, botVerts[nextOuter].z);
-          pg.vertex(botVertsInner[innerIdx].x, botVertsInner[innerIdx].y, botVertsInner[innerIdx].z);
-          pg.vertex(botVertsInner[innerIdxNext].x, botVertsInner[innerIdxNext].y, botVertsInner[innerIdxNext].z);
-          pg.endShape();
+        // Different vertex counts: triangulate the ring (donutRingTriangles)
+        pg.beginShape(TRIANGLES);
+        for (PVector[] t : donutRingTriangles(botVerts, botVertsInner, false)) {
+          for (PVector v : t) pg.vertex(v.x, v.y, v.z);
         }
+        pg.endShape();
       }
     } else {
       // Draw solid bottom
@@ -1348,58 +1327,90 @@ void drawDonutQuadStrips(PGraphics pg, PVector[] outerVerts, PVector[] innerVert
 // Draw donut ring with different vertex counts (triangulated method)
 void drawDonutTriangulated(PGraphics pg, PVector[] outerVerts, PVector[] innerVerts, PImage lidImg,
                            boolean flipTexture, float minX, float minZ, float rangeX, float rangeZ) {
-  // For each outer edge, connect to proportionally mapped inner vertices
-  for (int i = 0; i < outerVerts.length; i++) {
-    int nextOuter = (i + 1) % outerVerts.length;
-    
-    // Map outer index to inner index proportionally
-    float outerRatio = (float)i / outerVerts.length;
-    float innerIdxFloat = outerRatio * innerVerts.length;
-    int innerIdx = ((int)innerIdxFloat) % innerVerts.length;
-    int innerIdxNext = (innerIdx + 1) % innerVerts.length;
-    
-    pg.beginShape(TRIANGLES);
-    pg.texture(lidImg);
-    
-    // Calculate UV coordinates
-    float u0 = (outerVerts[i].x - minX) / rangeX;
-    float v0 = (outerVerts[i].z - minZ) / rangeZ;
-    float u1 = (outerVerts[nextOuter].x - minX) / rangeX;
-    float v1 = (outerVerts[nextOuter].z - minZ) / rangeZ;
-    float u2 = (innerVerts[innerIdx].x - minX) / rangeX;
-    float v2 = (innerVerts[innerIdx].z - minZ) / rangeZ;
-    float u3 = (innerVerts[innerIdxNext].x - minX) / rangeX;
-    float v3 = (innerVerts[innerIdxNext].z - minZ) / rangeZ;
-    
-    if (flipTexture) {
-      u0 = 1.0 - u0; u1 = 1.0 - u1; u2 = 1.0 - u2; u3 = 1.0 - u3;
+  pg.beginShape(TRIANGLES);
+  pg.texture(lidImg);
+  for (PVector[] t : donutRingTriangles(outerVerts, innerVerts, !flipTexture)) {
+    for (PVector v : t) {
+      float u = (v.x - minX) / rangeX;
+      float w = (v.z - minZ) / rangeZ;
+      if (flipTexture) u = 1.0 - u;
+      pg.vertex(v.x, v.y, v.z, u, w);
     }
-    
-    // Create two triangles to form a quad-like structure
-    if (flipTexture) {
-      // Triangle 1
-      pg.vertex(outerVerts[i].x, outerVerts[i].y, outerVerts[i].z, u0, v0);
-      pg.vertex(innerVerts[innerIdx].x, innerVerts[innerIdx].y, innerVerts[innerIdx].z, u2, v2);
-      pg.vertex(outerVerts[nextOuter].x, outerVerts[nextOuter].y, outerVerts[nextOuter].z, u1, v1);
-      
-      // Triangle 2
-      pg.vertex(outerVerts[nextOuter].x, outerVerts[nextOuter].y, outerVerts[nextOuter].z, u1, v1);
-      pg.vertex(innerVerts[innerIdx].x, innerVerts[innerIdx].y, innerVerts[innerIdx].z, u2, v2);
-      pg.vertex(innerVerts[innerIdxNext].x, innerVerts[innerIdxNext].y, innerVerts[innerIdxNext].z, u3, v3);
-    } else {
-      // Triangle 1
-      pg.vertex(outerVerts[i].x, outerVerts[i].y, outerVerts[i].z, u0, v0);
-      pg.vertex(outerVerts[nextOuter].x, outerVerts[nextOuter].y, outerVerts[nextOuter].z, u1, v1);
-      pg.vertex(innerVerts[innerIdx].x, innerVerts[innerIdx].y, innerVerts[innerIdx].z, u2, v2);
-      
-      // Triangle 2
-      pg.vertex(outerVerts[nextOuter].x, outerVerts[nextOuter].y, outerVerts[nextOuter].z, u1, v1);
-      pg.vertex(innerVerts[innerIdxNext].x, innerVerts[innerIdxNext].y, innerVerts[innerIdxNext].z, u3, v3);
-      pg.vertex(innerVerts[innerIdx].x, innerVerts[innerIdx].y, innerVerts[innerIdx].z, u2, v2);
-    }
-    
-    pg.endShape();
   }
+  pg.endShape();
+}
+
+// Triangulates the ring between an outer and an inner polygon with ANY vertex counts, as a
+// list of triangles. Both polygons are convex and centred on the y axis, so walking both
+// rings by angle and always stepping the one whose next vertex comes first covers the ring
+// exactly once: no gaps, no overlaps, and no index ever taken from the wrong ring.
+// isTop picks the winding the old quad code used: the outer ring's order for the top cap,
+// the reverse for the bottom.
+ArrayList<PVector[]> donutRingTriangles(PVector[] outer, PVector[] inner, boolean isTop) {
+  ArrayList<PVector[]> tris = new ArrayList<PVector[]>();
+  int no = outer.length, ni = inner.length;
+  if (no < 3 || ni < 3) return tris;
+
+  // Shared centre: the outer ring's centroid (in x, z).
+  float cx = 0, cz = 0;
+  for (PVector v : outer) { cx += v.x; cz += v.z; }
+  cx /= no; cz /= no;
+
+  // Each ring in increasing angle, starting from the outer ring's first vertex.
+  float a0 = atan2(outer[0].z - cz, outer[0].x - cx);
+  PVector[] O = donutSortByAngle(outer, cx, cz, a0);
+  PVector[] I = donutSortByAngle(inner, cx, cz, a0);
+  float[] aO = new float[no + 1], aI = new float[ni + 1];
+  for (int k = 0; k < no; k++) aO[k] = donutAngle(O[k], cx, cz, a0);
+  aO[no] = aO[0] + TWO_PI;
+  // The inner ring starts at its last vertex moved back a full turn, so it brackets the
+  // outer ring's start; it ends on that same vertex.
+  PVector[] Iseq = new PVector[ni + 1];
+  float[]   aIs  = new float[ni + 1];
+  Iseq[0] = I[ni - 1];
+  aIs[0]  = donutAngle(I[ni - 1], cx, cz, a0) - TWO_PI;
+  for (int k = 0; k < ni; k++) { Iseq[k + 1] = I[k]; aIs[k + 1] = donutAngle(I[k], cx, cz, a0); }
+  PVector[] Oseq = new PVector[no + 1];
+  for (int k = 0; k < no; k++) Oseq[k] = O[k];
+  Oseq[no] = O[0];
+
+  int o = 0, i = 0;
+  while (o < no || i < ni) {
+    boolean stepOuter = (i >= ni) || (o < no && aO[o + 1] <= aIs[i + 1]);
+    if (stepOuter) { tris.add(new PVector[]{ Oseq[o], Oseq[o + 1], Iseq[i] }); o++; }
+    else           { tris.add(new PVector[]{ Oseq[o], Iseq[i + 1], Iseq[i] }); i++; }
+  }
+
+  // The triangles run with increasing angle. Match the old winding: the outer array's own
+  // order on top, the reverse underneath.
+  float area = 0;
+  for (int k = 0; k < no; k++) {
+    PVector a = outer[k], b = outer[(k + 1) % no];
+    area += (a.x - cx) * (b.z - cz) - (b.x - cx) * (a.z - cz);
+  }
+  boolean outerIncreasing = area > 0;
+  if (isTop != outerIncreasing) {
+    for (PVector[] t : tris) { PVector tmp = t[1]; t[1] = t[2]; t[2] = tmp; }
+  }
+  return tris;
+}
+
+// Angle of v about (cx, cz), in [a0, a0 + TWO_PI).
+float donutAngle(PVector v, float cx, float cz, float a0) {
+  float a = atan2(v.z - cz, v.x - cx) - a0;
+  while (a < 0) a += TWO_PI;
+  while (a >= TWO_PI) a -= TWO_PI;
+  return a;
+}
+
+PVector[] donutSortByAngle(PVector[] vs, final float cx, final float cz, final float a0) {
+  PVector[] out = vs.clone();
+  java.util.Arrays.sort(out, new java.util.Comparator<PVector>() {
+    public int compare(PVector p, PVector q) {
+      return Float.compare(donutAngle(p, cx, cz, a0), donutAngle(q, cx, cz, a0));
+    }
+  });
+  return out;
 }
 
 void drawTexturedLid(PGraphics pg, PVector[] verts, PImage lidImg, boolean flipTexture) {
@@ -1649,11 +1660,11 @@ void drawTrapezoidsHollow(float startX, float startY, float topLen, float bottom
   text("OUTER WALL", startX, startY - 20);
   popStyle();
   
-  // Draw outer wall panels and all features using standard functions
+  // Draw outer wall panels. Only the outline: drawPlan() draws the outer wall's fold lines
+  // itself, right after this call, as it does for a single wall. Drawing them here too put
+  // every fold in the cut file twice, so the cutter went over it twice.
   pushMatrix();
   drawTrapezoids(startX, startY, topLen, bottomLen, h, m, n, showMesh);
-  drawTzFoldlines(startX, startY, topLen, bottomLen, h, m, n);
-  drawTzTopFolds(startX, startY, topLen, bottomLen, h, m, n);
   popMatrix();
   
 
@@ -1678,9 +1689,9 @@ void drawTrapezoidsHollow(float startX, float startY, float topLen, float bottom
   float innerArrowheadFlare_bot = innerTabInset_bot / 3.0;  // arrowheadFlare = tabInset / 3
   float innerArrowheadFlare_top = innerTabInset_top / 3.0;
   
-  // Tab depth: ALWAYS 10mm for easy construction
-  // A fold line will be added at wall thickness
-  float innerTabDepth = INNER_TAB_DEPTH_MM * MM_current;
+  // Tab depth: 10mm, unless the inner polygon or the wall gap is too small for it
+  // (innerTabDepthPx in api.pde; the donut lid uses the same).
+  float innerTabDepth = innerTabDepthPx(regularApothem(min(topLenInner, bottomLenInner), nInner));
   
   // Scale neck depth proportionally
   float scaleRatio = innerTabDepth / tabDepth_px;

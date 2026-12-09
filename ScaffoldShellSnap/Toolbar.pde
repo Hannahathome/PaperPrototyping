@@ -396,6 +396,9 @@ class Toolbar {
         if (tBaseEnabled != null) tBaseEnabled.setValue(0);
         if (tBaseOnly != null) tBaseOnly.setValue(0);
         if (sidebar != null && sidebar.activePrintTab >= printTabCount()) sidebar.activePrintTab = 0;
+        // The advanced shapes are shown open, and the tab length is fixed (its row is hidden).
+        advancedOpen = true;
+        applyWorkshopTabLength();
         // Cuboid mode and Load JSON are hidden too (UI.pde, SidebarPanel.pde); a shape that
         // already is a cuboid keeps it.
       }

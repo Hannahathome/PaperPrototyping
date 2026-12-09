@@ -112,8 +112,9 @@ PImage getEdgeImage(int edgeIdx, int totalEdges) {
     }
   }
   
-  // Initialize array if needed
-  if (panelTextures == null || panelTextures.length != totalEdges) {
+  // Initialize array if needed. Only ever GROW it: a hollow shape's inner wall can have fewer
+  // sides than the outer one, and shrinking here would throw away the outer wall's textures.
+  if (panelTextures == null || panelTextures.length < totalEdges) {
     PImage[] newArray = new PImage[totalEdges];
     // Preserve existing textures when resizing
     if (panelTextures != null) {

@@ -13,6 +13,7 @@
 //   7. The test coupon: three rigs, one per fit, and numbers OpenSCAD can parse.
 //   8. It prints without support: no face of any snap solid faces down more than 45
 //      degrees unless it lies on the bed or on the floor bar.
+//   9. A rig pushed to the edge is sheared off at the shell wall, in the preview and the .scad.
 //----------------------------------------------------------------------
 
 void frameTestSnapFit() {
@@ -149,6 +150,34 @@ void frameTestSnapFit() {
           !ftOverhang(locked, locked.zBottom - eR, locked.zBottom + eR).isEmpty(), "");
   ftCheck("and the tab is told", ftHasProblem(snapDimsFor(sp, f.rigs.get(0), eR, locked.zBottom, locked.zTop), "support"), "");
   sp.returnDeg = 45;
+
+  // --- 9. sheared off at the shell wall ---------------------------------------
+  // A rig pushed out to the edge: nothing of it may poke out through the paper.
+  Rig edge = new Rig(24, 24, 20, 0, 0, 8.5, 0);
+  edge.holdMode = RIG_HOLD_SNAP;
+  edge.offX = (p.box ? p.botL / 2 : p.botR * cos(PI / p.n)) - 4;
+  f.rigs.clear();
+  f.rigs.add(edge);
+  FrameGeometry eg = buildFrameGeometry(s);
+  float worst = -1e9;
+  for (ArrayList<PVector[]> solid : eg.snapClipped)
+    for (PVector[] fc : solid)
+      for (PVector v : fc)
+        for (float[] pl : frameShellPlanes(p))
+          worst = max(worst, pl[0] * v.x + pl[1] * v.y + pl[2] * v.z - pl[3]);
+  ftCheck("a rig at the edge is sheared off inside the shell", worst < 1e-3,
+          "pokes out by " + nf(worst, 0, 3) + " mm");
+  float reach = -1e9;
+  for (PVector[] solid : eg.snapSolids)
+    for (PVector v : solid)
+      for (float[] pl : frameShellPlanes(p))
+        reach = max(reach, pl[0] * v.x + pl[1] * v.y + pl[2] * v.z - pl[3]);
+  ftCheck("(and unsheared it would have poked out)", reach > 0.5, "reach " + nf(reach, 0, 3));
+  ftCheck("the .scad shears it too", frameScadKey(s, p).contains("shellClip"), "");
+  String lib = mainLines == null ? "" : join(mainLines, " ");
+  ftCheck("data/ defines the shell clip", lib.contains("module shellClipFrustum(")
+          && lib.contains("module shellClipBox("), "");
+
   f.rigs.clear();
   f.rigs.add(deep);
 

@@ -105,7 +105,7 @@ class ShapeSpec {
   ShapeSpec() {
     nSides        = 4;
     cylinder      = new PVector(120, 120, 60);
-    tabDepth      = 15;
+    tabDepth      = 10;
     flapDepth     = 5;
     flapTaper     = 5;
     hookOffset    = -1;
