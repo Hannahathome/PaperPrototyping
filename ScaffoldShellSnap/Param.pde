@@ -67,7 +67,7 @@ float gap = 3;  //space between dashes
 final float FOLD_DASH_SCALE = 0.4;  // small fold dashes everywhere (match the Kresling folding cuts)
 float patX = 10;
 float patY = 20; //padding top
-float patRotation = 0; // template rotation in degrees
+float patRotation = 0; // template rotation in degrees, of the loaded shape (ShapeSpec.patRotation)
 float tab_neck_ratio = 0.8;
 
 int rows = nSides+1;
@@ -239,16 +239,18 @@ float textureBleedMM = 3.0;                    // Bleed amount in mm
 
 // ==================== HOLLOW/DOUBLE-WALL MODE PARAMETERS ====================
 boolean hollowMode = false;                    // false=single wall, true=double wall with inner/outer panels
-float wallThickness = 5.0;                     // Gap between inner and outer walls (mm)
+// Lids left off the template: not cut, not printed. Per shape (ShapeSpec), see the
+// Bottom lid / Top lid toggles under ADVANCED SHAPES.
+boolean printBotLid = true;
+boolean printTopLid = true;
+float wallThickness = 5.0;                     // Gap between inner and outer walls (mm), unless innerSizeByDiameter (HollowSize.pde)
 boolean showInnerWall = true;                  // Toggle to show/hide inner wall in preview
-float wallThickness_px;                        // Derived pixel value
+float wallThickness_px;                        // The gap in use, in pixels (hollowWallMM)
 boolean innerWallTabsOffset = false;           // Set while drawing the inner wall: top/bottom tabs move to the other half of each edge
 
 // ==================== INNER SHAPE PARAMETERS (for donut lids) ====================
 int nSidesInner = 4;                           // Number of sides for inner polygon (default same as outer)
-float innerShapeScale = 0.5;                   // Inner perimeter as fraction of outer (0.3-0.8)
 float innerShapeRotation = 0.0;                // Inner polygon rotation in degrees (0-360)
-float cellInnerL_px;                           // Calculated inner edge length in pixels (derived)
 boolean enableInnerShape = false;              // Enable different inner shape (only in hollow mode)
 
 // ==================== 3D VIEW PARAMETERS ====================
@@ -421,14 +423,5 @@ void setParams(boolean cut) {
   tessellationDensity = max(4, uiTessDensity);
   
   // Hollow mode derived values
-  wallThickness_px = wallThickness*MM_I;
-  
-  // Inner shape derived values (for donut lids)
-  if (enableInnerShape && hollowMode) {
-    float innerPerimeter = cylinderBasePerimeter * innerShapeScale;
-    cellInnerL_px = (innerPerimeter * MM_I) / (float)nSidesInner;
-  } else {
-    // Default to scaled version of outer shape (backward compatibility)
-    cellInnerL_px = cellBaseL_px * innerShapeScale;
-  }
+  wallThickness_px = hollowWallMM()*MM_I;
 }

@@ -452,51 +452,13 @@ float[] calculateInsetEdges(float[] outerEdges, float insetDistance) {
   return innerEdges;
 }
 
-// Calculate uniform inset (for regular polygons in uniform mode)
-void calculateUniformInset(float outerTop, float outerBot, float insetDistance, 
-                           float[] result) {
-  // result[0] = innerTop, result[1] = innerBot
-  if (result == null || result.length < 2) return;
-  
-  // For uniform mode, we can use simple geometric calculation
-  // Inner perimeter = outer perimeter - 2 * inset * nSides / tan(PI/nSides)
-  float circumradiusTop = outerTop / (2.0 * sin(PI / nSides));
-  float circumradiusBot = outerBot / (2.0 * sin(PI / nSides));
-  
-  float innerRadiusTop = circumradiusTop - insetDistance;
-  float innerRadiusBot = circumradiusBot - insetDistance;
-  
-  if (innerRadiusTop <= 0 || innerRadiusBot <= 0) {
-    println("[WARNING] Wall thickness too large for current polygon size");
-    result[0] = outerTop * 0.5f;  // Fallback to 50% scale
-    result[1] = outerBot * 0.5f;
-    return;
-  }
-  
-  result[0] = 2.0 * innerRadiusTop * sin(PI / nSides);
-  result[1] = 2.0 * innerRadiusBot * sin(PI / nSides);
-}
-
 // Validate if hollow mode parameters are geometrically valid
 boolean validateHollowModeParameters() {
   if (!hollowMode) return true;
   
-  // Check uniform mode
-  if (!perEdgeMode && !cuboidMode) {
-    float circumradiusTop = (cylinderTP_px / nSides) / (2.0 * sin(PI / nSides));
-    float circumradiusBot = (cylinderBP_px / nSides) / (2.0 * sin(PI / nSides));
-    float minRadius = min(circumradiusTop, circumradiusBot);
-    
-    if (wallThickness_px >= minRadius * 0.8) {
-      return false;
-    }
-    
-    // Check inner shape parameters (if different inner shape is enabled)
-    if (enableInnerShape) {
-      if (!validateInnerShapeParameters()) {
-        return false;
-      }
-    }
+  // Uniform shapes: the size is limited to what fits (HollowSize.pde)
+  if (hollowSizeUniform()) {
+    return hollowSizeFits();
   } else {
     // Check per-edge mode
     float outerRadius = solveRadiusForChordSet(edgeTop_px);
@@ -804,9 +766,8 @@ void drawTrapezoidsPerEdgeHollow(float startX, float startY, float[] edgeTop_px,
   
   // === INNER WALL ===
   // Calculate spacing for inner wall
-  float outerStripHeight = hPx + 100; // Approximate
   float innerWallX = startX + uiInnerWallOffsetX * MM_current;
-  float innerWallY = startY + outerStripHeight + 50 + uiInnerWallOffsetY * MM_current;
+  float innerWallY = startY + innerWallTopPx(true) + uiInnerWallOffsetY * MM_current;
   
   pushStyle();
   fill(0);
@@ -846,7 +807,7 @@ void drawTrapezoidsPerEdgeHollow(float startX, float startY, float[] edgeTop_px,
   float innerNeckDepth = neckDepth_px * scaleRatio;
   
   // Calculate fold line position (at wall thickness)
-  float foldLineDepth = wallThickness * MM_current;
+  float foldLineDepth = wallThickness_px;
   
   // Flap depth: space on each side not covered by lid tab
   float lidTabWidth = avgBottomInner - 2 * innerTabInset_bot;

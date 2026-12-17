@@ -119,12 +119,15 @@ void setup() {
   if (AUDIT_MODE) auditInit();  // TEMP: layout measurement harness, see LayoutAudit.pde
   if (FRAME_SELFTEST) frameSelfTestRun();  // frame geometry checks, see FrameSelfTest.pde
   if (TEXTURE_SELFTEST) textureSelfTestRun();  // texture state checks, see TextureSelfTest.pde
+  if (HOLLOW_SELFTEST) hollowSelfTestRun();  // inner wall sizing, see HollowSelfTest.pde
   if (PAGES_SELFTEST) pagesSelfTestRun();  // page assignment checks, see PagesSelfTest.pde
   if (MARKER_SELFTEST) markerSelfTestRun();  // marker lid and ID checks, see MarkerSelfTest.pde
 }
 
 void draw() {
   _pageBarDrawn = false;  // only the 2D page view draws it
+  syncLinkedHoles();       // connected hollow shapes keep equal holes (HollowJoint.pde)
+  updateHollowCaptions();
 
   // One buffer rebuild per frame at most, however many resize events arrived.
   ensureView3DBuffer();
@@ -268,7 +271,6 @@ void drawPageView(int page) {
   pushMatrix();
   drawCalibCrosses();
   translate(patX_px, patY_px);
-  rotate(radians(patRotation));
   
   // --- Multi-shape draw loop ---
   _baseDrawnThisFrame = !basePlateOnPage(page);   // draws once, on its own page
@@ -282,77 +284,112 @@ void drawPageView(int page) {
     _drawingShapeIdx = si;   // tells drawConnectionSlits() whose lid it is drawing
     _s.cachedBBox    = getTemplateBBox();
     _s.cachedBBoxTop = _bboxTopTemp;
+    _s.cachedLidTop  = _bboxLidTopTemp;
+    _s.cachedLidW    = _bboxLidWTemp;
+    _s.cachedLidH    = _bboxLidHTemp;
+    _s.cachedLidBox   = _bboxLidBoxTemp;
+    _s.cachedStripBox = _bboxStripBoxTemp;
+    _s.cachedParts    = _bboxPartsTemp;
     PVector bbox = _s.cachedBBox;
     
     for (int rep = 0; rep < _s.nRep; rep++) {
       if (autoMarkerIDs) { Start_Index = _autoIdx; _autoIdx += markerIdsPerCopy(_s); }
       else Start_Index = _s.markerStartIndex + rep * max(1, markerIdsPerCopy(_s));
-      if (repPage(_s, rep) != page) continue;  // after the ID, see Pages.pde
-      pushMatrix();
-      PVector repOff = repOffset(_s, rep, bbox);
-      translate(repOff.x, repOff.y);
-      
-      // Selection highlight (orange) when multiple shapes exist.
-      // bbox.z = overallLeft (≤ 0), _s.cachedBBoxTop = overallTop (the actual top of the AABB).
-      float bboxTop = _s.cachedBBoxTop;
-      if (shapes.size() > 1 && si == selectedShapeIdx) {
-        pushStyle();
-        noFill();
-        stroke(SELECTION_ORANGE);
-        strokeWeight(2.5 / SCREEN_SCALE);
-        rect(bbox.z - 2 / SCREEN_SCALE, bboxTop - 2 / SCREEN_SCALE,
-             bbox.x + 4 / SCREEN_SCALE,
-             bbox.y + 4 / SCREEN_SCALE);
-        popStyle();
-      }
-      
-      // Drag highlight (blue) for the copy being dragged
-      if (freePlacementMode && si == draggedShapeIdx && rep == draggedRepIdx) {
-        pushStyle();
-        noFill();
-        stroke(50, 150, 255);
-        strokeWeight(2 / SCREEN_SCALE);
-        rect(bbox.z - 2 / SCREEN_SCALE, bboxTop - 2 / SCREEN_SCALE,
-             bbox.x + 4 / SCREEN_SCALE,
-             bbox.y + 4 / SCREEN_SCALE);
-        popStyle();
-      }
-      
-      // Outline (red) for a copy the cutter cannot reach all of
-      if (copyOutsideCutArea(repOff, bbox, bboxTop)) {
-        _pageHasOverflow = true;
-        pushStyle();
-        noFill();
-        stroke(200, 40, 40);
-        strokeWeight(1.5 / SCREEN_SCALE);
-        rect(bbox.z, bboxTop, bbox.x, bbox.y);
-        popStyle();
-      }
-
-      // Shape label: small text at top-left of bounding box
-      if (_s.label != null && !_s.label.isEmpty()) {
-        pushStyle();
-        fill(80);
-        noStroke();
-        textAlign(LEFT, BOTTOM);
-        pageText(10 / SCREEN_SCALE);
-        text(_s.label, 0, -tabDepth_px - 3 / SCREEN_SCALE);
-        popStyle();
-      }
-      
-      // Draw textured lids for preview (if any lid textures are enabled)
-      if (sidebar != null && (_s.topLidEnabled || _s.bottomLidEnabled)) {
-        if (sideTextureMode == TEX_WRAP_FULL) {
-          drawWrapLidsOnPlan(g);   // one image over both caps — see WrapFrame.pde
-        } else if ((perEdgeMode || cuboidMode) && edgeTop_px != null && edgeBot_px != null) {
-          texturedLidsForPrint_PerEdge(g);
-        } else {
-          texturedLidsForPrint_Uniform(g);
+      // A copy draws in up to two passes: the strip (with its lids, unless they are apart)
+      // and the lids on their own. Each pass is skipped on a page it is not on -- after the
+      // ID, see Pages.pde.
+      boolean apart = lidsApart(_s, rep);
+      for (int pass = 0; pass < 2; pass++) {
+        boolean lidPass = pass == 1;
+        if (lidPass ? !(apart && repLidPage(_s, rep) == page) : repPage(_s, rep) != page) continue;
+        drawPart = lidPass ? PART_LIDS : (apart ? PART_STRIP : PART_ALL);
+        pushMatrix();
+        PVector repOff = lidPass ? lidPassOffset(_s, rep, _s.cachedLidTop) : repOffset(_s, rep, bbox);
+        translate(repOff.x, repOff.y);
+        rotate(radians(_s.patRotation));   // this shape only (Pages.pde)
+        // This part's box in the copy frame: { left, top, w, h }
+        float[] box = lidPass ? lidPartBox(_s) : stripPartBox(_s, rep);
+        boolean lidsSelected = selectedLidPart && rep == selectedRepIdx;
+        
+        // Selection highlight (orange) when multiple shapes exist, or when the lids are apart
+        // (so it shows which part Move acts on).
+        if ((shapes.size() > 1 || apart) && si == selectedShapeIdx && (!apart || lidPass == lidsSelected)) {
+          pushStyle();
+          noFill();
+          stroke(SELECTION_ORANGE);
+          strokeWeight(2.5 / SCREEN_SCALE);
+          rect(box[0] - 2 / SCREEN_SCALE, box[1] - 2 / SCREEN_SCALE,
+               box[2] + 4 / SCREEN_SCALE, box[3] + 4 / SCREEN_SCALE);
+          popStyle();
         }
+        
+        // Drag highlight (blue): the one piece being dragged, or the whole part of the copy
+        if (freePlacementMode && si == draggedShapeIdx && rep == draggedRepIdx && lidPass == draggedLidPart) {
+          float[] hb = draggedPartKind != TP_NONE ? tpPartRect(_s, draggedPartKind) : null;
+          if (hb == null) hb = box;
+          pushStyle();
+          noFill();
+          stroke(50, 150, 255);
+          strokeWeight(2 / SCREEN_SCALE);
+          rect(hb[0] - 2 / SCREEN_SCALE, hb[1] - 2 / SCREEN_SCALE,
+               hb[2] + 4 / SCREEN_SCALE, hb[3] + 4 / SCREEN_SCALE);
+          popStyle();
+        }
+
+        // Hover (light blue): which piece a drag here would pick up (TemplateParts.pde)
+        if (freePlacementMode && !pageOverview && draggedShapeIdx < 0 && !mousePressed &&
+            mouseInCanvasArea() && page == currentPage) {
+          PVector mMM = screenToPatternMM(mouseX, mouseY);
+          int[] hit = pickShapeAt(mMM, page);
+          if (hit[0] == si && hit[1] == rep && (hit[2] == 1) == lidPass) {
+            int kind = (keyPressed && keyCode == SHIFT) ? TP_NONE : partUnderPointer(_s, rep, lidPass, mMM);
+            float[] hb = kind != TP_NONE ? tpPartRect(_s, kind) : box;
+            pushStyle();
+            noFill();
+            stroke(120, 180, 255);
+            strokeWeight(1.5 / SCREEN_SCALE);
+            rect(hb[0] - 1 / SCREEN_SCALE, hb[1] - 1 / SCREEN_SCALE,
+                 hb[2] + 2 / SCREEN_SCALE, hb[3] + 2 / SCREEN_SCALE);
+            fill(60, 120, 200);
+            noStroke();
+            textAlign(LEFT, TOP);
+            pageText(10 / SCREEN_SCALE);
+            text(kind != TP_NONE ? "drag: " + tpName(kind) + "  (Shift: whole template)" : "drag: whole template",
+                 hb[0] + 2 / SCREEN_SCALE, hb[1] + hb[3] + 2 / SCREEN_SCALE);
+            popStyle();
+          }
+        }
+        
+        // Outline (red) for a part the cutter cannot reach all of
+        if (copyOutsideCutArea(repOff, new PVector(box[2], box[3], box[0]), box[1])) {
+          _pageHasOverflow = true;
+          pushStyle();
+          noFill();
+          stroke(200, 40, 40);
+          strokeWeight(1.5 / SCREEN_SCALE);
+          rect(box[0], box[1], box[2], box[3]);
+          popStyle();
+        }
+
+        // Shape label: small text at top-left of the part
+        if (_s.label != null && !_s.label.isEmpty()) {
+          pushStyle();
+          fill(80);
+          noStroke();
+          textAlign(LEFT, BOTTOM);
+          pageText(10 / SCREEN_SCALE);
+          String lbl = _s.label + (apart ? (lidPass ? " (lids)" : " (strip)") : "");
+          if (lidPass) text(lbl, 0, box[1] - 3 / SCREEN_SCALE);
+          else text(lbl, 0, -tabDepth_px - 3 / SCREEN_SCALE);
+          popStyle();
+        }
+        
+        // Lid images are drawn inside drawPlan(), each right after its lid's solid fill, so
+        // the fill is always underneath (drawLidTextureInFrame, color_fill.pde).
+        drawPlan(true);
+        popMatrix();
+        drawPart = PART_ALL;
       }
-      
-      drawPlan(true);
-      popMatrix();
     }
   }
   _drawingShapeIdx = -1;
@@ -363,8 +400,9 @@ void drawPageView(int page) {
   if (tLock != null) uiLock = tLock.getState();
   // The base belongs to no copy, so the per-copy check above never sees it
   if (_baseDrawnValid && copyOutsideCutArea(
-        new PVector(_baseBBoxX * MM_current, _baseBBoxY * MM_current),
-        new PVector((_baseBBoxW + CUT_GAP_MM) * MM_current, (_baseBBoxH + CUT_GAP_MM) * MM_current, 0), 0)) {
+        repOffset(shapes.get(0), 0, shapes.get(0).cachedBBox),
+        new PVector((_baseBBoxW + CUT_GAP_MM) * MM_current, (_baseBBoxH + CUT_GAP_MM) * MM_current, _baseBBoxX * MM_current),
+        _baseBBoxY * MM_current, shapes.get(0).patRotation)) {
     _pageHasOverflow = true;
   }
   // Distance overlay (preview only, in the pattern frame)
@@ -397,6 +435,7 @@ void drawPlan(boolean img) {
 
   // BASE ONLY: print/cut just the base plate — skip the strip, lids, cutouts and markers.
   if (baseOnly) {
+    if (!ink()) { popStyle(); return; }   // the base plate has no fill
     if (!bSavePDF) strokeWeight(1 / SCREEN_SCALE);
     if (!_baseDrawnThisFrame) {
       pushMatrix();
@@ -417,8 +456,9 @@ void drawPlan(boolean img) {
     return;
   }
 
-  // Draw cutouts FIRST so inner cuts are processed before outlines on cutting machines
-  if (cutouts != null && cutouts.size() > 0) {
+  // Draw cutouts FIRST so inner cuts are processed before outlines on cutting machines.
+  // They are holes in the top lid, so they travel with the lids (drawPart, Pages.pde).
+  if (ink() && partLids() && printTopLid && cutouts != null && cutouts.size() > 0) {
     // Apply top lid rotation so cutouts rotate with the lid
     PVector lidCenter = getTopLidCenterMM();
     float lcx = lidCenter.x * MM_current;
@@ -441,10 +481,12 @@ void drawPlan(boolean img) {
     int nEdges = min(edgeTop_px.length, edgeBot_px.length);
     float hPxPerEdge = cuboidMode && edgeSlantH_px != null ? edgeSlantH_px[0] : cylinderH_px;
 
+    // drawPart (Pages.pde): the strip and the lids can go to different pages.
+    if (partStrip()) {
     // Connection slits and scaffold rig cutouts in a cuboid's walls: first in the cut file,
     // on top elsewhere, as in the uniform strip below.
-    if (bExportingCutFile) drawConnectionSlitsOnPanels();
-    if (bExportingCutFile) drawRigCutoutsOnPanels();
+    if (bExportingCutFile && ink()) drawConnectionSlitsOnPanels();
+    if (bExportingCutFile && ink()) drawRigCutoutsOnPanels();
 
     if (splitStrip && nEdges >= 4) {
       // --- SPLIT STRIP MODE (per-edge / cuboid) ---
@@ -456,55 +498,60 @@ void drawPlan(boolean img) {
       pushMatrix();
       translate(uiSplitHalf1OffsetX * MM_current, uiSplitHalf1OffsetY * MM_current);
       rotate(radians(uiSplitHalf1Rotation));
-      if (sideTextureMode == TEX_STRIP_BENT && stripImg != null) {
-        drawTriangleStripTexture_PerEdge_Range(g, stripImg, 0, splitAt);
-      } else if (sideTextureMode == TEX_PER_PANEL) {
-        drawPerPanelTexturesPerEdge_Range(g, 0, splitAt);
-      }
-      if (fillColorEnabled && !bExportingCutFile) {
+      // Solid fill FIRST: it is the background under any texture
+      if (solidFillHere()) {
         drawSolidColorPanelsPerEdge_Range(shapeColor, 0, splitAt);
       }
-      drawTrapezoidsPerEdge_Range(0, 0, edgeTop_px, edgeBot_px, hPxPerEdge, (cols-1), true, 0, splitAt, true, true);
+      if (ink() && sideTextureMode == TEX_STRIP_BENT && stripImg != null) {
+        drawTriangleStripTexture_PerEdge_Range(g, stripImg, 0, splitAt);
+      } else if (ink() && sideTextureMode == TEX_PER_PANEL) {
+        drawPerPanelTexturesPerEdge_Range(g, 0, splitAt);
+      }
+      if (ink()) drawTrapezoidsPerEdge_Range(0, 0, edgeTop_px, edgeBot_px, hPxPerEdge, (cols-1), true, 0, splitAt, true, true);
       popMatrix();
       pushMatrix();
       translate(uiSplitHalf1OffsetX * MM_current, uiSplitHalf1OffsetY * MM_current);
       rotate(radians(uiSplitHalf1Rotation));
-      drawTzFoldlinesPerEdge_Range(0, 0, edgeTop_px, edgeBot_px, hPxPerEdge, (cols-1), 0, splitAt);
+      if (ink()) drawTzFoldlinesPerEdge_Range(0, 0, edgeTop_px, edgeBot_px, hPxPerEdge, (cols-1), 0, splitAt);
       popMatrix();
 
       // === HALF 2: panels [splitAt..nEdges) ===
       pushMatrix();
       translate(uiSplitHalf2OffsetX * MM_current, splitSpacing + uiSplitHalf2OffsetY * MM_current);
       rotate(radians(uiSplitHalf2Rotation));
-      if (sideTextureMode == TEX_STRIP_BENT && stripImg != null) {
-        drawTriangleStripTexture_PerEdge_Range(g, stripImg, splitAt, nEdges);
-      } else if (sideTextureMode == TEX_PER_PANEL) {
-        drawPerPanelTexturesPerEdge_Range(g, splitAt, nEdges);
-      }
-      if (fillColorEnabled && !bExportingCutFile) {
+      // Solid fill FIRST: it is the background under any texture
+      if (solidFillHere()) {
         drawSolidColorPanelsPerEdge_Range(shapeColor, splitAt, nEdges);
       }
-      drawTrapezoidsPerEdge_Range(0, 0, edgeTop_px, edgeBot_px, hPxPerEdge, (cols-1), true, splitAt, nEdges, true, true);
+      if (ink() && sideTextureMode == TEX_STRIP_BENT && stripImg != null) {
+        drawTriangleStripTexture_PerEdge_Range(g, stripImg, splitAt, nEdges);
+      } else if (ink() && sideTextureMode == TEX_PER_PANEL) {
+        drawPerPanelTexturesPerEdge_Range(g, splitAt, nEdges);
+      }
+      if (ink()) drawTrapezoidsPerEdge_Range(0, 0, edgeTop_px, edgeBot_px, hPxPerEdge, (cols-1), true, splitAt, nEdges, true, true);
       popMatrix();
       pushMatrix();
       translate(uiSplitHalf2OffsetX * MM_current, splitSpacing + uiSplitHalf2OffsetY * MM_current);
       rotate(radians(uiSplitHalf2Rotation));
-      drawTzFoldlinesPerEdge_Range(0, 0, edgeTop_px, edgeBot_px, hPxPerEdge, (cols-1), splitAt, nEdges);
+      if (ink()) drawTzFoldlinesPerEdge_Range(0, 0, edgeTop_px, edgeBot_px, hPxPerEdge, (cols-1), splitAt, nEdges);
       popMatrix();
     } else {
       // --- NORMAL SINGLE STRIP (per-edge / cuboid) ---
       // Panels + folds
       pushMatrix();
-      // Draw textured side panels based on mode
-      if (sideTextureMode == TEX_STRIP_BENT && stripImg != null) {
-        drawTriangleStripTexture_PerEdge(g, stripImg);
-      } else if (sideTextureMode == TEX_PER_PANEL) {
-        drawPerPanelTexturesPerEdge(g);
-      }
-      if (fillColorEnabled && !bExportingCutFile) {
+      // Solid fill FIRST: it is the background under any texture
+      if (solidFillHere()) {
         drawSolidColorPanelsPerEdge(shapeColor);
       }
-      if (cuboidMode && edgeSlantH_px != null) {
+      // Draw textured side panels based on mode
+      if (ink() && sideTextureMode == TEX_STRIP_BENT && stripImg != null) {
+        drawTriangleStripTexture_PerEdge(g, stripImg);
+      } else if (ink() && sideTextureMode == TEX_PER_PANEL) {
+        drawPerPanelTexturesPerEdge(g);
+      }
+      if (!ink()) {
+        // fill pass: nothing else
+      } else if (cuboidMode && edgeSlantH_px != null) {
         drawTrapezoidsPerEdgeHollow(0, 0, edgeTop_px, edgeBot_px, edgeSlantH_px, (cols-1), true);
         drawTzFoldlinesPerEdge(0, 0, edgeTop_px, edgeBot_px, edgeSlantH_px[0], (cols-1));
       } else {
@@ -513,9 +560,11 @@ void drawPlan(boolean img) {
       }
       popMatrix();
     }
-    if (!bExportingCutFile) drawConnectionSlitsOnPanels();
-    if (!bExportingCutFile) drawRigCutoutsOnPanels();
+    if (!bExportingCutFile && ink()) drawConnectionSlitsOnPanels();
+    if (!bExportingCutFile && ink()) drawRigCutoutsOnPanels();
+    }  // partStrip
 
+    if (partLids()) {
     // Use actual strip height to prevent overlap
     float stripHeight = getStripHeight();
     // When split, lids need to be below both halves
@@ -537,6 +586,7 @@ void drawPlan(boolean img) {
       float extraLidSpace = max(0, topDimCub.y - botDimCub.y);
       float lidSpacing = max(stripHeight * LID_SPACING_MARGIN, stripHeight + tabDepth_px + extraLidSpace + 2 * MM_current);
 
+      if (printBotLid) {   // a lid left off the template is not cut or printed
       // Bottom lid
       pushMatrix();
       translate((uiLidOffsetX + uiBotLidOffsetX) * MM_current, lidSpacing + (uiLidOffsetY + uiBotLidOffsetY) * MM_current);
@@ -544,7 +594,7 @@ void drawPlan(boolean img) {
       translate(botDimCub.x/2, botDimCub.y/2);
       rotate(radians(uiBotLidRotation));
       translate(-botDimCub.x/2, -botDimCub.y/2);
-      if (fillColorEnabled && !bExportingCutFile) {
+      if (solidFillHere()) {
         pushStyle();
         fill(shapeColor);
         noStroke();
@@ -552,14 +602,19 @@ void drawPlan(boolean img) {
         rect(tabDepth_px - lb, tabDepth_px - lb, botLidW + 2 * lb, botLidD + 2 * lb);
         popStyle();
       }
+      drawLidTextureInFrame(false);   // the lid's own image, over the fill
+      if (ink()) {
       // Mounting slits for any shape connected to this face — cut before the lid outline.
       drawConnectionSlits(false);
       drawChildMateMarks(false);
       drawRectangularLid(botLidW, botLidD, neckDepth_px2, tabInset_bot_px, arrowheadFlare_bot_px);
       drawLidMarkers(false, img);
+      }
       popMatrix();
       popMatrix();
+      }
 
+      if (printTopLid) {   // a lid left off the template is not cut or printed
       // Top lid (offset to the right)
       pushMatrix();
       translate((uiLidOffsetX + uiTopLidOffsetX) * MM_current, lidSpacing + (uiLidOffsetY + uiTopLidOffsetY) * MM_current);
@@ -568,7 +623,7 @@ void drawPlan(boolean img) {
       translate(topDimCub.x/2, topDimCub.y/2);
       rotate(radians(uiTopLidRotation));
       translate(-topDimCub.x/2, -topDimCub.y/2);
-      if (fillColorEnabled && !bExportingCutFile) {
+      if (solidFillHere()) {
         pushStyle();
         fill(shapeColor);
         noStroke();
@@ -576,14 +631,18 @@ void drawPlan(boolean img) {
         rect(tabDepth_px - lb, tabDepth_px - lb, topLidW + 2 * lb, topLidD + 2 * lb);
         popStyle();
       }
+      drawLidTextureInFrame(true);
+      if (ink()) {
       drawConnectionSlits(true);
       // Scaffold rigs that reach the top lid cut their window here, before the outline.
       drawRigCutoutsOnTopLid();
       drawChildMateMarks(true);
       drawRectangularLid(topLidW, topLidD, neckDepth_px2, tabInset_top_px, arrowheadFlare_top_px);
       drawLidMarkers(true, img);
+      }
       popMatrix();
       popMatrix();
+      }
     } else {
       // --- VARIABLE POLYGON LIDS (non-cuboid per-edge mode) ---
       PVector botDim = getPolygonLidVarDimensions(edgeBot_px, tabDepth_px);
@@ -591,6 +650,7 @@ void drawPlan(boolean img) {
       float extraLidSpace = max(0, topDim.y - botDim.y);
       float lidSpacing = max(stripHeight * LID_SPACING_MARGIN, stripHeight + tabDepth_px + extraLidSpace + 2 * MM_current);
 
+      if (printBotLid) {   // a lid left off the template is not cut or printed
       // --- BOTTOM LID (always draw outline) ---
       pushMatrix();
       translate((uiLidOffsetX + uiBotLidOffsetX) * MM_current, lidSpacing + (uiLidOffsetY + uiBotLidOffsetY) * MM_current);
@@ -600,14 +660,19 @@ void drawPlan(boolean img) {
       translate(botOff.x + botDim.x/2, botOff.y + botDim.y/2); // Move to center
       rotate(radians(uiBotLidRotation)); // Apply rotation
       translate(-(botDim.x/2), -(botDim.y/2)); // Move back
-      if (fillColorEnabled && !bExportingCutFile) {
+      if (solidFillHere()) {
         drawSolidColorVarLid(edgeBot_px, shapeColor);
       }
-      drawPolygonLidVarHollow(edgeBot_px, neckDepth_px2, tabInset_bot_px, arrowheadFlare_bot_px, false);
-      drawLidMarkers(false, img);
+      drawLidTextureInFrame(false);
+      if (ink()) {
+        drawPolygonLidVarHollow(edgeBot_px, neckDepth_px2, tabInset_bot_px, arrowheadFlare_bot_px, false);
+        drawLidMarkers(false, img);
+      }
       popMatrix();
       popMatrix();
+      }
 
+      if (printTopLid) {   // a lid left off the template is not cut or printed
       // --- TOP LID (always draw outline) - match uniform mode: translate(width, height_diff) ---
       pushMatrix();
       translate((uiLidOffsetX + uiTopLidOffsetX) * MM_current, lidSpacing + (uiLidOffsetY + uiTopLidOffsetY) * MM_current);
@@ -618,14 +683,19 @@ void drawPlan(boolean img) {
       translate(topOff.x + topDim.x/2, topOff.y + topDim.y/2); // Move to center
       rotate(radians(uiTopLidRotation)); // Apply rotation
       translate(-(topDim.x/2), -(topDim.y/2)); // Move back
-      if (fillColorEnabled && !bExportingCutFile) {
+      if (solidFillHere()) {
         drawSolidColorVarLid(edgeTop_px, shapeColor);
       }
-      drawPolygonLidVarHollow(edgeTop_px, neckDepth_px2, tabInset_top_px, arrowheadFlare_top_px, true);
-      drawLidMarkers(true, img);
+      drawLidTextureInFrame(true);
+      if (ink()) {
+        drawPolygonLidVarHollow(edgeTop_px, neckDepth_px2, tabInset_top_px, arrowheadFlare_top_px, true);
+        drawLidMarkers(true, img);
+      }
       popMatrix();
       popMatrix();
+      }
     }
+    }  // partLids
   } else {
     // if not variable prism, use the uniform pattern:
 
@@ -637,8 +707,9 @@ void drawPlan(boolean img) {
     // until the perimeter is cut last — the same rule the cutouts and the base plate follow.
     // On screen and in the printed PDF there are fills and textures to contend with, and a
     // ring emitted first would be painted over, so there it goes on top instead.
-    if (bExportingCutFile) drawConnectionSlitsOnPanels();
-    if (bExportingCutFile) drawRigCutoutsOnPanels();
+    if (partStrip()) {
+    if (bExportingCutFile && ink()) drawConnectionSlitsOnPanels();
+    if (bExportingCutFile && ink()) drawRigCutoutsOnPanels();
 
     if (splitStrip && nSides >= 4) {
       // --- SPLIT STRIP MODE (uniform) ---
@@ -650,38 +721,46 @@ void drawPlan(boolean img) {
       pushMatrix();
       translate(uiSplitHalf1OffsetX * MM_current, uiSplitHalf1OffsetY * MM_current);
       rotate(radians(uiSplitHalf1Rotation));
-      if (fillColorEnabled && !bExportingCutFile) {
+      if (solidFillHere()) {
         drawSolidColorPanels_Range(shapeColor, 0, splitAt);
       }
-      if (sideTextureMode == TEX_WRAP_FULL) {
+      if (!ink()) {
+        // fill pass: nothing else
+      } else if (sideTextureMode == TEX_WRAP_FULL) {
         drawWrapWall_Range(g, 0, splitAt);
       } else if (sideTextureMode == TEX_STRIP_BENT && stripImg != null) {
         drawTriangleStripTexture_Uniform_Range(g, stripImg, 0, splitAt);
       } else if (sideTextureMode == TEX_PER_PANEL) {
         drawPerPanelTexturesUniform_Range(g, 0, splitAt);
       }
-      drawTrapezoids_Range(0, 0, cellTopL_px, cellBaseL_px, cylinderH_px, (cols-1), 0, splitAt, img);
-      drawTzFoldlines_Range(0, 0, cellTopL_px, cellBaseL_px, cylinderH_px, (cols-1), 0, splitAt);
-      drawTzTopFolds_Range(0, 0, cellTopL_px, cellBaseL_px, cylinderH_px, (cols-1), 0, splitAt, true, true);
+      if (ink()) {
+        drawTrapezoids_Range(0, 0, cellTopL_px, cellBaseL_px, cylinderH_px, (cols-1), 0, splitAt, img);
+        drawTzFoldlines_Range(0, 0, cellTopL_px, cellBaseL_px, cylinderH_px, (cols-1), 0, splitAt);
+        drawTzTopFolds_Range(0, 0, cellTopL_px, cellBaseL_px, cylinderH_px, (cols-1), 0, splitAt, true, true);
+      }
       popMatrix();
 
       // === HALF 2: panels [splitAt..nSides) ===
       pushMatrix();
       translate(uiSplitHalf2OffsetX * MM_current, splitSpacing + uiSplitHalf2OffsetY * MM_current);
       rotate(radians(uiSplitHalf2Rotation));
-      if (fillColorEnabled && !bExportingCutFile) {
+      if (solidFillHere()) {
         drawSolidColorPanels_Range(shapeColor, splitAt, nSides);
       }
-      if (sideTextureMode == TEX_WRAP_FULL) {
+      if (!ink()) {
+        // fill pass: nothing else
+      } else if (sideTextureMode == TEX_WRAP_FULL) {
         drawWrapWall_Range(g, splitAt, nSides);
       } else if (sideTextureMode == TEX_STRIP_BENT && stripImg != null) {
         drawTriangleStripTexture_Uniform_Range(g, stripImg, splitAt, nSides);
       } else if (sideTextureMode == TEX_PER_PANEL) {
         drawPerPanelTexturesUniform_Range(g, splitAt, nSides);
       }
-      drawTrapezoids_Range(0, 0, cellTopL_px, cellBaseL_px, cylinderH_px, (cols-1), splitAt, nSides, img);
-      drawTzFoldlines_Range(0, 0, cellTopL_px, cellBaseL_px, cylinderH_px, (cols-1), splitAt, nSides);
-      drawTzTopFolds_Range(0, 0, cellTopL_px, cellBaseL_px, cylinderH_px, (cols-1), splitAt, nSides, true, true);
+      if (ink()) {
+        drawTrapezoids_Range(0, 0, cellTopL_px, cellBaseL_px, cylinderH_px, (cols-1), splitAt, nSides, img);
+        drawTzFoldlines_Range(0, 0, cellTopL_px, cellBaseL_px, cylinderH_px, (cols-1), splitAt, nSides);
+        drawTzTopFolds_Range(0, 0, cellTopL_px, cellBaseL_px, cylinderH_px, (cols-1), splitAt, nSides, true, true);
+      }
       popMatrix();
     } else {
       // --- NORMAL SINGLE STRIP ---
@@ -694,11 +773,13 @@ void drawPlan(boolean img) {
         shearX(kreslingShearAngle());
       }
       // Draw solid colour fill FIRST (always, as background under any texture)
-      if (fillColorEnabled && !bExportingCutFile) {
+      if (solidFillHere()) {
         drawSolidColorPanels(shapeColor);
       }
       // Draw textured side panels based on mode
-      if (sideTextureMode == TEX_WRAP_FULL) {
+      if (!ink()) {
+        // fill pass: nothing else
+      } else if (sideTextureMode == TEX_WRAP_FULL) {
         drawWrapWall(g);
       } else if (sideTextureMode == TEX_STRIP_BENT && stripImg != null) {
         drawTriangleStripTexture_Uniform(g, stripImg);
@@ -707,17 +788,20 @@ void drawPlan(boolean img) {
       }
       // Kresling internal fold lines FIRST — so they are emitted first in the SVG and get
       // cut/scored before the outline (keeps the sheet anchored while the outline is cut last).
+      if (ink()) {
       if (kreslingMode) drawKreslingFoldlines(0, 0, cellTopL_px, cellBaseL_px, cylinderH_px, (rows-1), kreslingSegments);
       // Then draw outlines and fold lines OVER the texture (original strip stays leading)
       drawTrapezoidsHollow(0, 0, cellTopL_px, cellBaseL_px, cylinderH_px, (cols-1), (rows-1), img);
       drawTzFoldlines(0, 0, cellTopL_px, cellBaseL_px, cylinderH_px, (cols-1), (rows-1));
       drawTzTopFolds(0, 0, cellTopL_px, cellBaseL_px, cylinderH_px, (cols-1), (rows-1));
+      }
       popMatrix();
     }
     // Preview and print layer: the wall slits go on top, where fills and textures cannot
     // bury them. The cut file drew them first instead — see the note above the strip.
-    if (!bExportingCutFile) drawConnectionSlitsOnPanels();
-    if (!bExportingCutFile) drawRigCutoutsOnPanels();
+    if (!bExportingCutFile && ink()) drawConnectionSlitsOnPanels();
+    if (!bExportingCutFile && ink()) drawRigCutoutsOnPanels();
+    }  // partStrip
 
     // Use actual strip height to prevent overlap
     float stripHeight = getStripHeight();
@@ -736,23 +820,30 @@ void drawPlan(boolean img) {
 
     float neckDepth_px2 = tabDepth_px * TAB_DEPTH_FRACTION;
     
+    if (partLids()) {
+    if (printBotLid) {   // a lid left off the template is not cut or printed
     // Always draw bottom lid outline
     pushMatrix();
     translate((uiLidOffsetX + uiBotLidOffsetX) * MM_current, lidSpacing + (uiLidOffsetY + uiBotLidOffsetY) * MM_current);
     translate(lidBaseSize.x/2, lidBaseSize.y/2); // Move to center
     rotate(radians(uiBotLidRotation)); // Apply rotation
     translate(-lidBaseSize.x/2, -lidBaseSize.y/2); // Move back
-    if (fillColorEnabled && !bExportingCutFile) {
+    if (solidFillHere()) {
       drawSolidColorLid(nSides, cellBaseL_px, shapeColor);
     }
+    drawLidTextureInFrame(false);   // the lid's own image, over the fill
+    if (ink()) {
     // Mounting slits for any shape connected to this face — cut before the lid outline.
     drawConnectionSlits(false);
     // If THIS shape is a child, the other half of its pairing mark goes on the lid it mates by.
     drawChildMateMarks(false);
     drawPolygonLidHollow(nSides, cellBaseL_px, neckDepth_px2, tabInset_bot_px, arrowheadFlare_bot_px, false);
     drawLidMarkers(false, img);
+    }
     popMatrix();
+    }
     
+    if (printTopLid) {   // a lid left off the template is not cut or printed
     // Always draw top lid outline
     pushMatrix();
     translate((uiLidOffsetX + uiTopLidOffsetX) * MM_current, lidSpacing + (uiLidOffsetY + uiTopLidOffsetY) * MM_current);
@@ -760,9 +851,11 @@ void drawPlan(boolean img) {
     translate(lidTopSize.x/2, lidTopSize.y/2); // Move to center
     rotate(radians(uiTopLidRotation)); // Apply rotation
     translate(-lidTopSize.x/2, -lidTopSize.y/2); // Move back
-    if (fillColorEnabled && !bExportingCutFile) {
+    if (solidFillHere()) {
       drawSolidColorLid(nSides, cellTopL_px, shapeColor);
     }
+    drawLidTextureInFrame(true);
+    if (ink()) {
     // Mounting slits for any shape connected to this face — cut before the lid outline.
     drawConnectionSlits(true);
     // Scaffold rigs that reach the top lid cut their window here, also before the outline.
@@ -770,10 +863,14 @@ void drawPlan(boolean img) {
     drawChildMateMarks(true);
     drawPolygonLidHollow(nSides, cellTopL_px, neckDepth_px2, tabInset_top_px, arrowheadFlare_top_px, true);
     drawLidMarkers(true, img);
+    }
     popMatrix();
+    }
+    }  // partLids
 
-    // Capture the main-piece bboxes (once) for the distance overlay
-    if (showDistances && !_piecesCapturedThisFrame) {
+    // Capture the main-piece bboxes (once) for the distance overlay. Only for a copy drawn
+    // whole: with the lids on another page the distances between the pieces mean nothing.
+    if (ink() && showDistances && !_piecesCapturedThisFrame && drawPart == PART_ALL) {
       float stripW = nSides * max(cellBaseL_px, cellTopL_px);
       float botX = (uiLidOffsetX + uiBotLidOffsetX) * MM_current;
       float botY = lidSpacing + (uiLidOffsetY + uiBotLidOffsetY) * MM_current;
@@ -787,7 +884,7 @@ void drawPlan(boolean img) {
     // Base plate (optional): a plate with slits at the bottom-lid tab bases. Placed below
     // the lids by default, then nudged by the user offset (like the lids). Drawn ONCE per
     // frame (during the first shape), so it isn't duplicated across the multi-shape loop.
-    if (baseEnabled && !_baseDrawnThisFrame) {
+    if (ink() && baseEnabled && !_baseDrawnThisFrame && partStrip()) {
       pushMatrix();
       float baseAnchorY = lidSpacing + lidBaseSize.y + 20 * MM_current;
       translate(baseOffsetX * MM_current, baseAnchorY + baseOffsetY * MM_current);
@@ -881,6 +978,7 @@ PVector getTemplateBBox() {
     float lidSpacing = max(stripH * LID_SPACING_MARGIN, stripH + tabDepth_px + extraLidSpace + 2 * MM_current);
     lidRight   = botDim.x + topDim.x;
     lidBottom  = lidSpacing + botDim.y;  // both lids end at lidSpacing + botDim.y
+    _bboxLidTopTemp = lidSpacing - extraLidSpace;
     overallLeft = min(stripMinX, 0);
     bboxW       = max(stripMaxX, lidRight) - overallLeft + gap;
   } else {
@@ -890,11 +988,29 @@ PVector getTemplateBBox() {
     float lidSpacing = max(stripH * LID_SPACING_MARGIN, stripH + tabDepth_px + extraLidSpace + 2 * MM_current);
     lidRight   = lidBaseDim.x + lidTopDim.x;
     lidBottom  = lidSpacing + lidBaseDim.y;  // both lids end at lidSpacing + lidBaseDim.y
+    _bboxLidTopTemp = lidSpacing - extraLidSpace;
     overallLeft = min(stripMinX, 0);
     bboxW       = max(stripMaxX, lidRight) - overallLeft + gap;
   }
 
   float bboxH = lidBottom - overallTop + gap;
+
+  // The lid group on its own, for lids printed apart from the strip (Pages.pde)
+  _bboxLidWTemp = lidRight + gap;
+  _bboxLidHTemp = lidBottom - _bboxLidTopTemp + gap;
+
+  // Every part where it actually is, offsets included, so a lid or strip dragged away from
+  // the rest is still inside the template's box (TemplateParts.pde).
+  _bboxPartsTemp = templatePartRects();
+  float[] rest = tpGroupBox(_bboxPartsTemp, false);
+  float[] lids = tpGroupBox(_bboxPartsTemp, true);   // null when both lids are left off
+  _bboxStripBoxTemp = new float[]{ rest[0], rest[1], rest[2] + gap, rest[3] + gap };
+  _bboxLidBoxTemp   = lids == null ? null : new float[]{ lids[0], lids[1], lids[2] + gap, lids[3] + gap };
+  float[] all = tpUnion(rest, lids);
+  overallLeft = all[0];
+  overallTop  = all[1];
+  bboxW = all[2] + gap;
+  bboxH = all[3] + gap;
 
   // Pack overallTop into a temporary global so the draw loop can store it.
   _bboxTopTemp = overallTop;
@@ -903,18 +1019,19 @@ PVector getTemplateBBox() {
 }
 // Temporary variable written by getTemplateBBox(), read immediately after by the draw loop.
 float _bboxTopTemp = 0;
+float _bboxLidTopTemp = 0, _bboxLidWTemp = 0, _bboxLidHTemp = 0;  // lid group, same frame
+float[] _bboxLidBoxTemp, _bboxStripBoxTemp;  // { left, top, w, h }, see getTemplateBBox()
+ArrayList<float[]> _bboxPartsTemp;
 
 // Initialise free placement positions from the current auto-grid layout.
 // Positions are stored in physical mm, relative to the patX/patY origin.
 // Also syncs the result back into the selected ShapeSpec.
 void initRepPositions() {
   PVector bbox = getTemplateBBox();
+  float top = _bboxTopTemp;
   repPositions = new PVector[nRep];
   for (int i = 0; i < nRep; i++) {
-    repPositions[i] = new PVector(
-      ((i % 2) * bbox.x) / MM_current,
-      ((i / 2) * bbox.y) / MM_current
-    );
+    repPositions[i] = gridOffset(patRotation, bbox, top, i).div(MM_current);
   }
   // Sync to selected shape
   if (shapes != null && selectedShapeIdx >= 0 && selectedShapeIdx < shapes.size()) {
@@ -925,7 +1042,7 @@ void initRepPositions() {
 }
 
 // Convert a screen pixel coordinate to the pattern-space position in mm
-// (relative to the patX/patY origin, accounting for patRotation).
+// (relative to the patX/patY origin, along the page). See toCopyMM() for a copy's own frame.
 PVector screenToPatternMM(float sx, float sy) {
   return screenToPatternMM(sx, sy, canvasOffsetX, canvasOffsetY, SCREEN_SCALE);
 }
@@ -937,16 +1054,6 @@ PVector screenToPatternMM(float sx, float sy, float originX, float originY, floa
   // Undo the translate(patX_px, patY_px)
   float rx = canvasX - patX_px;
   float ry = canvasY - patY_px;
-  // Undo the rotate(patRotation)
-  if (patRotation != 0) {
-    float a = -radians(patRotation);
-    float cosA = cos(a);
-    float sinA = sin(a);
-    float nx = rx * cosA - ry * sinA;
-    float ny = rx * sinA + ry * cosA;
-    rx = nx;
-    ry = ny;
-  }
   return new PVector(rx / MM_current, ry / MM_current);
 }
 
@@ -1177,8 +1284,15 @@ void draw3DViewModeButtons() {
         if (connectionNeedsNoCut(c)) {
           // Say so, or the missing slit ring reads as something having gone wrong.
           fill(120, 220, 160);
-          text("Rims match — no slits cut; the two tab together at the lid, fixed centred",
+          text(connectionCutsInner(c)
+                 ? "Rims match — slits for the inner tabs only; the outer edges tab together, fixed centred"
+                 : "Rims match — no slits cut; the two tab together at the lid, fixed centred",
                r[0] + r[2], hintY);
+          if (holesLinked(c)) {
+            hintY += 16;
+            text("The holes have been made equal — changing one shape's inner size changes the other's too",
+                 r[0] + r[2], hintY);
+          }
           if (c.continueWrap) {
             hintY += 16;
             text("Texture wraps across this joint — , . turn it one panel at a time",
@@ -1188,7 +1302,8 @@ void draw3DViewModeButtons() {
           // Warn when the footprint runs off the edge of its host face — a slit ring crossing
           // an outline, or a wall's fold lines, destroys the piece.
           fill(230, 60, 60);
-          text(c.onLid() ? "Footprint overhangs the host lid — move it inward"
+          text(c.onLid() && ph.hollowMode ? "Slits miss the ring or run too close to its edge — move it or change a size"
+                         : c.onLid() ? "Footprint overhangs the host lid — move it inward"
                          : "Footprint reaches the panel's fold lines — move it inward",
                r[0] + r[2], hintY);
         }

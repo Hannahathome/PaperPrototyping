@@ -381,7 +381,7 @@ void drawTexturesForPrinting(PGraphics pg) {
   pg.pushMatrix();
   // Match the same translation as drawPlan() in the PDF export
   pg.translate(patX_px, patY_px);
-  pg.rotate(radians(patRotation));
+  pg.rotate(radians(patRotation));   // the loaded shape's, after the caller's offset
   pg.hint(DISABLE_DEPTH_TEST);
 
   boolean isPerEdge = (perEdgeMode || cuboidMode) && edgeTop_px != null && edgeBot_px != null;
@@ -389,6 +389,7 @@ void drawTexturesForPrinting(PGraphics pg) {
   if (sideTextureMode == TEX_WRAP_FULL) {
     // ---------- WHOLE-SURFACE WRAP ----------
     // Uniform only (wrapFrameAvailable() enforces it), so there is no per-edge branch here.
+    if (partStrip()) {   // strip on another page than its lids (Pages.pde)
     if (splitStrip && nSides >= 4) {
       int splitAt = (int)ceil(nSides / 2.0);
       float stripHeight = getStripHeight();
@@ -406,9 +407,11 @@ void drawTexturesForPrinting(PGraphics pg) {
     } else {
       drawWrapWall(pg);
     }
+    }
     drawWrapLidsOnPlan(pg);
   } else if (sideTextureMode == TEX_STRIP_BENT && stripImg != null) {
     // ---------- STRIP BENT ----------
+    if (partStrip()) {   // strip on another page than its lids (Pages.pde)
     if (isPerEdge) {
       int nEdges = min(edgeTop_px.length, edgeBot_px.length);
       if (splitStrip && nEdges >= 4) {
@@ -452,6 +455,7 @@ void drawTexturesForPrinting(PGraphics pg) {
         drawTriangleStripTexture_Uniform(pg, stripImg);
       }
     }
+    }
     // Lids
     if (sidebar != null && (sidebar.topLidEnabled || sidebar.bottomLidEnabled)) {
       if (isPerEdge) {
@@ -464,7 +468,8 @@ void drawTexturesForPrinting(PGraphics pg) {
     // ---------- PER-PANEL ----------
     if (isPerEdge) {
       int nEdges = min(edgeTop_px.length, edgeBot_px.length);
-      if (splitStrip && nEdges >= 4) {
+      if (partStrip()) {   // strip on another page than its lids (Pages.pde)
+    if (splitStrip && nEdges >= 4) {
         int splitAt = (int)ceil(nEdges / 2.0);
         float stripHeight = getStripHeight();
         float splitSpacing = stripHeight + tabDepth_px * 2 + 10 * MM_current;
@@ -481,12 +486,14 @@ void drawTexturesForPrinting(PGraphics pg) {
       } else {
         drawPerPanelTexturesPerEdge(pg);
       }
+    }
       if (sidebar != null && (sidebar.topLidEnabled || sidebar.bottomLidEnabled)) {
         texturedLidsForPrint_PerEdge(pg);
       }
     } else {
       int nSidesLocal = max(3, (rows - 1));
-      if (splitStrip && nSidesLocal >= 4) {
+      if (partStrip()) {   // strip on another page than its lids (Pages.pde)
+    if (splitStrip && nSidesLocal >= 4) {
         int splitAt = (int)ceil(nSidesLocal / 2.0);
         float stripHeight = getStripHeight();
         float splitSpacing = stripHeight + tabDepth_px * 2 + 10 * MM_current;
@@ -503,6 +510,7 @@ void drawTexturesForPrinting(PGraphics pg) {
       } else {
         drawPerPanelTexturesUniform(pg);
       }
+    }
       if (sidebar != null && (sidebar.topLidEnabled || sidebar.bottomLidEnabled)) {
         texturedLidsForPrint_Uniform(pg);
       }
@@ -531,6 +539,7 @@ void drawImageInBox(PGraphics pg, PImage img,
 
 // Uniform lids (regular mode): mirrors drawPlan(uniform) lid placement
 void texturedLidsUniform(PGraphics pg, PImage topImg, PImage botImg, boolean keepAspect) {
+  if (!partLids()) return;   // lids on another page (Pages.pde)
   // Use actual strip height to prevent overlap
   float stripHeight = getStripHeight();
   // When split, lids are placed below both halves
@@ -544,7 +553,7 @@ void texturedLidsUniform(PGraphics pg, PImage topImg, PImage botImg, boolean kee
   float lidSpacing = max(stripHeight * LID_SPACING_MARGIN, stripHeight + tabDepth_px + extraLidSpace + 2 * MM_current);
 
   // Bottom lid - draw exactly where the outline is drawn (only if enabled)
-  if (botImg != null && canTexture(pg) && sidebar != null && sidebar.bottomLidEnabled) {
+  if (botImg != null && canTexture(pg) && sidebar != null && sidebar.bottomLidEnabled && printBotLid) {
     pg.pushMatrix();
     pg.translate((uiLidOffsetX + uiBotLidOffsetX) * (pg == g ? MM : MM), lidSpacing + (uiLidOffsetY + uiBotLidOffsetY) * (pg == g ? MM : MM));
     pg.translate(lidBaseDim.x/2, lidBaseDim.y/2); // Move to center
@@ -555,7 +564,7 @@ void texturedLidsUniform(PGraphics pg, PImage topImg, PImage botImg, boolean kee
   }
 
   // Top lid - draw exactly where the outline is drawn (only if enabled)
-  if (topImg != null && canTexture(pg) && sidebar != null && sidebar.topLidEnabled) {
+  if (topImg != null && canTexture(pg) && sidebar != null && sidebar.topLidEnabled && printTopLid) {
     pg.pushMatrix();
     pg.translate((uiLidOffsetX + uiTopLidOffsetX) * (pg == g ? MM : MM), lidSpacing + (uiLidOffsetY + uiTopLidOffsetY) * (pg == g ? MM : MM));
     pg.translate(lidBaseDim.x, lidBaseDim.y - lidTopDim.y);
@@ -569,6 +578,7 @@ void texturedLidsUniform(PGraphics pg, PImage topImg, PImage botImg, boolean kee
 
 // Per-edge lids (variable prism): mirrors drawPlan(per-edge) offsets/dimensions
 void texturedLidsPerEdge(PGraphics pg, PImage topImg, PImage botImg, boolean keepAspect) {
+  if (!partLids()) return;   // lids on another page (Pages.pde)
   if (cuboidMode) {
     texturedLidsCuboid(pg, topImg, botImg, keepAspect);
     return;
@@ -588,7 +598,7 @@ void texturedLidsPerEdge(PGraphics pg, PImage topImg, PImage botImg, boolean kee
   float lidSpacing = max(stripHeight * LID_SPACING_MARGIN, stripHeight + tabDepth_px + extraLidSpace + 2 * MM_current);
 
   // Bottom lid (only if enabled)
-  if (botImg != null && canTexture(pg) && sidebar != null && sidebar.bottomLidEnabled) {
+  if (botImg != null && canTexture(pg) && sidebar != null && sidebar.bottomLidEnabled && printBotLid) {
     pg.pushMatrix();
     pg.translate((uiLidOffsetX + uiBotLidOffsetX) * (pg == g ? MM : MM), lidSpacing + (uiLidOffsetY + uiBotLidOffsetY) * (pg == g ? MM : MM));
     pg.translate(botOff.x + botDim.x/2, botOff.y + botDim.y/2); // Move to center
@@ -599,7 +609,7 @@ void texturedLidsPerEdge(PGraphics pg, PImage topImg, PImage botImg, boolean kee
   }
 
   // Top lid - match uniform mode positioning: translate(width, height_diff)
-  if (topImg != null && canTexture(pg) && sidebar != null && sidebar.topLidEnabled) {
+  if (topImg != null && canTexture(pg) && sidebar != null && sidebar.topLidEnabled && printTopLid) {
     pg.pushMatrix();
     pg.translate((uiLidOffsetX + uiTopLidOffsetX) * (pg == g ? MM : MM), lidSpacing + (uiLidOffsetY + uiTopLidOffsetY) * (pg == g ? MM : MM));
     pg.translate(botDim.x, botDim.y - topDim.y);
@@ -613,6 +623,7 @@ void texturedLidsPerEdge(PGraphics pg, PImage topImg, PImage botImg, boolean kee
 
 // Cuboid rectangular lids: uses rectangular texture mapping matching drawPlan cuboid positioning
 void texturedLidsCuboid(PGraphics pg, PImage topImg, PImage botImg, boolean keepAspect) {
+  if (!partLids()) return;   // lids on another page (Pages.pde)
   float stripHeight = getStripHeight();
   // When split, lids are placed below both halves
   if (splitStrip && edgeTop_px != null && min(edgeTop_px.length, edgeBot_px.length) >= 4) {
@@ -630,7 +641,7 @@ void texturedLidsCuboid(PGraphics pg, PImage topImg, PImage botImg, boolean keep
   float lidSpacing = max(stripHeight * LID_SPACING_MARGIN, stripHeight + tabDepth_px + extraLidSpace + 2 * MM_current);
 
   // Bottom lid
-  if (botImg != null && canTexture(pg) && sidebar != null && sidebar.bottomLidEnabled) {
+  if (botImg != null && canTexture(pg) && sidebar != null && sidebar.bottomLidEnabled && printBotLid) {
     pg.pushMatrix();
     pg.translate((uiLidOffsetX + uiBotLidOffsetX) * (pg == g ? MM : MM), lidSpacing + (uiLidOffsetY + uiBotLidOffsetY) * (pg == g ? MM : MM));
     pg.translate(botDimCub.x/2, botDimCub.y/2);
@@ -641,7 +652,7 @@ void texturedLidsCuboid(PGraphics pg, PImage topImg, PImage botImg, boolean keep
   }
 
   // Top lid (offset to the right, matching drawPlan)
-  if (topImg != null && canTexture(pg) && sidebar != null && sidebar.topLidEnabled) {
+  if (topImg != null && canTexture(pg) && sidebar != null && sidebar.topLidEnabled && printTopLid) {
     pg.pushMatrix();
     pg.translate((uiLidOffsetX + uiTopLidOffsetX) * (pg == g ? MM : MM), lidSpacing + (uiLidOffsetY + uiTopLidOffsetY) * (pg == g ? MM : MM));
     pg.translate(botDimCub.x, botDimCub.y - topDimCub.y);
@@ -907,11 +918,29 @@ float computeStripHeight_Uniform() {
 // Get the actual strip height for current mode
 // Always calculate bent strip height regardless of texture mode to prevent overlap
 float getStripHeight() {
+  float h;
   if ((perEdgeMode || cuboidMode) && edgeTop_px != null && edgeBot_px != null) {
-    return computeStripHeight_PerEdge();
+    h = computeStripHeight_PerEdge();
   } else {
-    return computeStripHeight_Uniform();
+    h = computeStripHeight_Uniform();
   }
+  // A hollow shape draws its inner wall below the outer one, so everything placed below the
+  // strip (lids, base plate) has to clear that too.
+  return max(h, hollowInnerWallBottomPx(h));
+}
+
+// Bottom of the hollow inner wall's panels, in the strip frame (px), or 0 when there is none.
+// Mirrors where drawTrapezoidsHollow() / drawTrapezoidsPerEdgeHollow() put it. A split strip
+// draws no inner wall. The inner wall is taken as tall as the outer one: same height, and a
+// similar curve since it is the same shape inset.
+// This is the inner wall's DEFAULT place, without uiInnerWallOffset: the lids and base plate
+// are placed from here, and moving the inner wall must not take them along.
+float hollowInnerWallBottomPx(float outerH) {
+  if (!hollowMode) return 0;
+  boolean perEdge = (perEdgeMode || cuboidMode) && edgeTop_px != null && edgeBot_px != null;
+  int n = perEdge ? min(edgeTop_px.length, edgeBot_px.length) : nSides;
+  if (splitStrip && n >= 4) return 0;
+  return innerWallTopPx(perEdge) + outerH;
 }
 
 // Compute the four global corners of the  strip in PER-EDGE mode.

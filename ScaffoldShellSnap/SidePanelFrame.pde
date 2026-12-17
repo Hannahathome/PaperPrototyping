@@ -28,7 +28,7 @@
 //   2. 3D. The panel is isosceles, so its median direction and its axis of symmetry are
 //      perpendicular: (u, v) is an orthonormal frame in the panel's plane, and the outward
 //      normal is exactly u x v. That cross product also reproduces the two lid cases --
-//      top lid (u,v,n) = (x, z, -y) and bottom lid (x, -z, +y) -- which is why one shared
+//      top lid (u,v,n) = (x, z, -y) and bottom lid (-x, z, +y) -- which is why one shared
 //      pose matrix can serve lids and side panels alike (see applyFaceTransform3D).
 //
 // FRUSTUMS. Param.pde derives the panel's drawn height as
@@ -46,7 +46,8 @@
 // edges and their own flat height (edgeSlantH_px), so the metrics below take the panel index.
 //
 // Scope: uniform regular prisms, frustums and cuboids, matching lidFrameAvailable().
-// Per-edge, hollow and kresling strips are refused by sidePanelFrameAvailable() rather than
+// A hollow shape's walls are its OUTER walls; nothing here cuts the inner one.
+// Per-edge, hollow cuboid and kresling strips are refused by sidePanelFrameAvailable() rather than
 // mis-placed -- kresling because drawPlan() shears the whole strip, which would shear a
 // slit ring without shearing the child that pushes through it.
 
@@ -56,16 +57,16 @@
 
 // True when the CURRENT globals describe a side strip this frame can address.
 boolean sidePanelFrameAvailable() {
-  if (hollowMode || kreslingMode) return false;
-  if (cuboidMode) return nSides == 4 && edgeSlantH_px != null;
+  if (kreslingMode) return false;
+  if (cuboidMode) return nSides == 4 && !hollowMode && edgeSlantH_px != null;
   return !perEdgeMode && nSides >= 3;
 }
 
 // Same test against a ShapeSpec, for callers that have not loaded its globals.
 // kreslingMode is a sketch-wide global rather than per-shape, so it is read directly.
 boolean sidePanelFrameAvailable(ShapeSpec s) {
-  if (s == null || s.hollowMode || kreslingMode) return false;
-  if (s.cuboidMode) return s.nSides == 4;
+  if (s == null || kreslingMode) return false;
+  if (s.cuboidMode) return s.nSides == 4 && !s.hollowMode;
   return !s.perEdgeMode && s.nSides >= 3;
 }
 

@@ -149,7 +149,7 @@ float[] wrapCapEdgeS(int edge, boolean printedMirror, float[][] sEnds) {
 // mesh inside each. Mirrors texturedLidsUniform() - if that placement ever changes, this
 // has to change with it.
 void drawWrapLidsOnPlan(PGraphics pg) {
-  if (!wrapActive() || sidebar == null) return;
+  if (!wrapActive() || sidebar == null || !partLids()) return;
 
   float stripHeight = getStripHeight();
   if (splitStrip && nSides >= 4) {
@@ -163,7 +163,7 @@ void drawWrapLidsOnPlan(PGraphics pg) {
                          stripHeight + tabDepth_px + extraLidSpace + 2 * MM_current);
 
   // Bottom lid
-  if (sidebar.bottomLidEnabled && canTexture(pg)) {
+  if (sidebar.bottomLidEnabled && printBotLid && canTexture(pg)) {
     PVector c = lidCentroidInPiecePx(false);
     pg.pushMatrix();
     pg.translate((uiLidOffsetX + uiBotLidOffsetX) * MM_current,
@@ -177,7 +177,7 @@ void drawWrapLidsOnPlan(PGraphics pg) {
   }
 
   // Top lid
-  if (sidebar.topLidEnabled && canTexture(pg)) {
+  if (sidebar.topLidEnabled && printTopLid && canTexture(pg)) {
     PVector c = lidCentroidInPiecePx(true);
     pg.pushMatrix();
     pg.translate((uiLidOffsetX + uiTopLidOffsetX) * MM_current,

@@ -18,7 +18,8 @@
 // than inside ShapeSpec: saveGlobalsTo/loadGlobalsFrom copy scalars, so storing a
 // connection on both ends would let the two copies drift apart.
 //
-// Scope: uniform regular polygons and cuboids, on either end. Guarded by lidFrameAvailable()
+// Scope: uniform regular polygons, hollow ones included (HollowJoint.pde), and cuboids, on
+// either end. Per-edge shapes and hollow cuboids are out. Guarded by lidFrameAvailable()
 // / sidePanelFrameAvailable(). A cuboid's mating lid is a rectangle, described by a LidRim
 // (LidFrame.pde) like any other rim, so its footprint and slits come out rectangular.
 
@@ -262,7 +263,7 @@ boolean connectionNeedsNoCut(Connection c) {
 boolean connectionFits(Connection c) {
   // Matching lids cut nothing, so nothing can be ruined. Without this the footprint would
   // sit exactly ON the host outline and the strict inside test would call it an overhang.
-  if (connectionNeedsNoCut(c)) return true;
+  if (connectionNeedsNoCut(c)) return true;   // any inner slits are well inside the same rim
 
   PVector[] host;
   if (c.onLid()) {
@@ -276,6 +277,8 @@ boolean connectionFits(Connection c) {
   for (PVector v : childFootprintMM(c)) {
     if (!pointInPoly(host, c.posLocal.x + v.x, c.posLocal.y + v.y)) return false;
   }
+  // A hollow shape's lid is a ring: no slit may fall in the hole either.
+  if (c.onLid() && hollowMode) return ringSlitsFit(c);
   return true;
 }
 
@@ -403,18 +406,22 @@ int addConnection(int parentIdx, int childIdx, int faceKind, int faceIndex, PVec
   ShapeSpec p = shapes.get(parentIdx);
   if (faceIsLid(faceKind)) {
     if (!lidFrameAvailable(p)) {
-      println("[Connection] Rejected: parent shape " + parentIdx + " is per-edge/hollow (lids not supported)");
+      println("[Connection] Rejected: parent shape " + parentIdx + " is per-edge or a hollow cuboid (lids not supported)");
       return -1;
     }
   } else {
     if (!sidePanelFrameAvailable(p)) {
-      println("[Connection] Rejected: parent shape " + parentIdx + " is per-edge/hollow/kresling (walls not supported)");
+      println("[Connection] Rejected: parent shape " + parentIdx + " is per-edge, kresling or a hollow cuboid (walls not supported)");
       return -1;
     }
     if (faceIndex < 0 || faceIndex >= max(3, p.nSides)) {
       println("[Connection] Rejected: shape " + parentIdx + " has no side panel " + faceIndex);
       return -1;
     }
+  }
+  if (!lidFrameAvailable(shapes.get(childIdx))) {
+    println("[Connection] Rejected: shape " + childIdx + " is per-edge or a hollow cuboid (cannot be attached)");
+    return -1;
   }
   // Past every rejection, so a refused join does not cost an undo step.
   pushConnectionUndo("");
@@ -494,7 +501,11 @@ void clampConnectionsToPanelCount(int shapeIdx, int nPanels) {
 // AFTER the spin in matrix order (applied to the ring first) — a mirror and a rotation do not
 // commute. Every face's frame already agrees with the 3D view, so which face hosts the ring
 // makes no difference here. Style is set by the caller.
+// A hollow child adds a second ring for its inner tabs. When the outer rims coincide the outer
+// ring is left out (connectionNeedsNoCut) and only that second one is cut.
 void drawOneConnectionSlitRing(Connection c) {
+  drawInnerSlitRing(c);
+  if (connectionNeedsNoCut(c)) return;
   LidRim rim = childMateRim(c);
   if (rim.a <= 0 || rim.b <= 0) return;
   pushMatrix();
@@ -616,8 +627,10 @@ float connectionMarkRadiusMM(Connection c) {
 // Draws the pairing mark centred at the current origin. Both ends of a connection call this,
 // which is what makes them match.
 void drawConnectionPairMark(Connection c) {
+  drawConnectionPairMark(c, connectionMarkRadiusMM(c) * MM_current);
+}
+void drawConnectionPairMark(Connection c, float r) {
   if (bExportingCutFile) return;   // artwork only — never a cut line
-  float r = connectionMarkRadiusMM(c) * MM_current;
   if (r <= 0) return;
 
   pushStyle();
@@ -663,7 +676,8 @@ void drawConnectionPairMark(Connection c) {
 // The mark on the OTHER end: the centre of the child lid that mates with a host face.
 // Call from drawPlan() inside that lid's matrix, like drawConnectionSlits().
 //
-// A shape has at most one parent, so this draws at most one mark.
+// A shape has at most one parent, so this draws at most one mark. A hollow child has no paper
+// in the middle of its lid, so there it goes on one of the tabs that push through the host.
 void drawChildMateMarks(boolean isTop) {
   if (bExportingCutFile) return;
   if (connections == null || connections.isEmpty()) return;
@@ -678,7 +692,13 @@ void drawChildMateMarks(boolean isTop) {
     PVector at = lidLocalToPiecePx(new PVector(0, 0), isTop);
     pushMatrix();
     translate(at.x, at.y);
-    drawConnectionPairMark(c);
+    if (hollowMode) {
+      PVector tab = lidTabCentrePx(isTop, 0);
+      translate(tab.x, tab.y);
+      drawConnectionPairMark(c, lidTabMarkRadiusPx(c, isTop));
+    } else {
+      drawConnectionPairMark(c);
+    }
     popMatrix();
   }
 }
@@ -718,23 +738,23 @@ void drawConnectionSlits(boolean isTop) {
     // Matching rims need no cut, and drawing one here would slice through the host's own
     // tab bases. Nothing at all goes to the page; on screen it gets a marker instead, so the
     // joint is still visible and selectable.
+    // A hollow child on a solid lid still needs slits for its inner tabs (HollowJoint.pde).
     boolean noCut = connectionNeedsNoCut(c);
-    if (noCut && bSavePDF) continue;
+    if (connectionCutsNothing(c) && bSavePDF) continue;
 
     PVector at = lidLocalToPiecePx(c.posLocal, isTop);
 
     pushStyle();
     pushMatrix();
     translate(at.x, at.y);
-    if (noCut) {
-      drawNoCutMarker(c, i);
-    } else {
+    if (noCut && !bSavePDF) drawNoCutMarker(c, i);
+    if (!connectionCutsNothing(c)) {
       styleConnectionSlits(i, bSavePDF ? true : connectionFits(c));
       drawOneConnectionSlitRing(c);
     }
     // Names the joint, in the middle of the ring it belongs to. Matters most for a matching
     // rim, where there are no slits to say which piece pairs with which.
-    drawConnectionPairMark(c);
+    drawHostPairMark(c, isTop);
     popMatrix();
     popStyle();
   }
@@ -784,9 +804,9 @@ void drawConnectionSlitsOnPanels() {
 // instead. The basis reproduces the two lid cases exactly:
 //
 //   top lid     C = (0,-halfH,0)  u = x  v = z   n = u x v = -y   ->  identity
-//   bottom lid  C = (0,+halfH,0)  u = x  v = -z  n = u x v = +y   ->  rotateX(PI)
+//   bottom lid  C = (0,+halfH,0)  u = -x v = z   n = u x v = +y   ->  rotateZ(PI)
 //
-// which are precisely the transforms drawShapeTree() used to apply by hand.
+// (drawShapeTree() used to turn the bottom one over with rotateX(PI); LidFrame.pde has why not.)
 //
 // ONE DELIBERATE CHANGE comes with it. The old code spun the child about WORLD y, which is
 // the face normal on a top lid but its NEGATIVE on a bottom lid -- so , and . turned a

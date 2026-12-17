@@ -1512,49 +1512,16 @@ PVector[] getPolygonVerticesInner(boolean isTop) {
   int nInner; // Number of sides for inner polygon
   float[] innerEdges;
   
-  if (enableInnerShape) {
-    // Use different inner shape
-    nInner = nSidesInner;
-    
-    // Calculate inner edge length from scale
-    float[] outerEdges = isTop ? edgeTop_px : edgeBot_px;
-    int n = nSides;
-    
-    // Calculate total outer perimeter
-    float outerPerimeter = 0;
-    if ((!perEdgeMode && !cuboidMode) || outerEdges == null) {
-      float edgeLen = isTop ? cellTopL_px : cellBaseL_px;
-      outerPerimeter = edgeLen * n;
-    } else {
-      for (int i = 0; i < outerEdges.length; i++) {
-        outerPerimeter += outerEdges[i];
-      }
-    }
-    
-    // Calculate inner perimeter and edge length
-    float innerPerimeter = outerPerimeter * innerShapeScale;
-    float innerEdgeLen = innerPerimeter / (float)nInner;
-    
+  if (hollowSizeUniform()) {
+    // The same size the strip and the donut lid are cut at (HollowSize.pde)
+    nInner = innerSideCount();
     innerEdges = new float[nInner];
-    for (int i = 0; i < nInner; i++) {
-      innerEdges[i] = innerEdgeLen;
-    }
+    for (int i = 0; i < nInner; i++) innerEdges[i] = innerEdgePx(isTop);
   } else {
-    // Traditional concentric polygon (same number of sides)
+    // Per-edge and cuboid: the outer polygon scaled down, same number of sides
     float[] outerEdges = isTop ? edgeTop_px : edgeBot_px;
     nInner = nSides;
-    
-    // Use per-edge arrays if in per-edge mode, otherwise use uniform
-    if ((!perEdgeMode && !cuboidMode) || outerEdges == null) {
-      float edgeLen = isTop ? cellTopL_px : cellBaseL_px;
-      outerEdges = new float[nInner];
-      for (int i = 0; i < nInner; i++) {
-        outerEdges[i] = edgeLen;
-      }
-    }
-    
-    // Calculate inner edges using proportional scaling
-    innerEdges = calculateInsetEdges(outerEdges, wallThickness_px);
+    innerEdges = outerEdges == null ? null : calculateInsetEdges(outerEdges, wallThickness_px);
     if (innerEdges == null) {
       println("[WARNING] Cannot generate inner vertices - wall thickness too large");
       return null;
@@ -1597,7 +1564,7 @@ PVector[] getPolygonVerticesInner(boolean isTop) {
   }
   
   // Apply inner shape rotation if enabled
-  if (enableInnerShape && innerShapeRotation != 0) {
+  if (innerShapeOn() && innerShapeRotation != 0) {
     float rotAngle = radians(innerShapeRotation);
     for (PVector v : verts) {
       float newX = v.x * cos(rotAngle) - v.z * sin(rotAngle);
@@ -1629,28 +1596,9 @@ void drawTrapezoidsHollow(float startX, float startY, float topLen, float bottom
     return;
   }
   
-  // Calculate inner dimensions
-  float topLenInner, bottomLenInner;
-  int nInner; // Number of sides for inner wall
-  
-  if (enableInnerShape) {
-    // Use different inner shape with specified number of sides
-    nInner = nSidesInner;
-    // Calculate inner edge length from inner perimeter
-    float outerPerimeterTop = topLen * n;
-    float outerPerimeterBottom = bottomLen * n;
-    float innerPerimeterTop = outerPerimeterTop * innerShapeScale;
-    float innerPerimeterBottom = outerPerimeterBottom * innerShapeScale;
-    topLenInner = innerPerimeterTop / (float)nInner;
-    bottomLenInner = innerPerimeterBottom / (float)nInner;
-  } else {
-    // Traditional concentric polygon (same number of sides)
-    nInner = n;
-    float[] insetResult = new float[2];
-    calculateUniformInset(topLen, bottomLen, wallThickness_px, insetResult);
-    topLenInner = insetResult[0];
-    bottomLenInner = insetResult[1];
-  }
+  // Inner dimensions, by wall thickness or inner diameter (HollowSize.pde)
+  int nInner = innerSideCount();
+  float topLenInner = innerEdgePx(true), bottomLenInner = innerEdgePx(false);
   
   // === OUTER WALL ===
   pushStyle();
@@ -1671,9 +1619,8 @@ void drawTrapezoidsHollow(float startX, float startY, float topLen, float bottom
   
   // === INNER WALL ===
   // Calculate spacing for inner wall (place it below outer wall)
-  float outerStripHeight = h + abs((topLen - bottomLen) / (2.0 * tan(PI / n))) * 2;
   float innerWallX = startX + uiInnerWallOffsetX * MM_current;
-  float innerWallY = startY + outerStripHeight + 50 + uiInnerWallOffsetY * MM_current; // 50px base spacing
+  float innerWallY = startY + innerWallTopPx(false) + uiInnerWallOffsetY * MM_current;
   
   pushStyle();
   fill(0);
@@ -1698,7 +1645,7 @@ void drawTrapezoidsHollow(float startX, float startY, float topLen, float bottom
   float innerNeckDepth = neckDepth_px * scaleRatio;
   
   // Calculate fold line position (at wall thickness)
-  float foldLineDepth = wallThickness * MM_current;
+  float foldLineDepth = wallThickness_px;
   
   // Flap depth: space on each side not covered by lid tab
   float lidTabWidth = bottomLenInner - 2 * innerTabInset_bot;

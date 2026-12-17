@@ -462,19 +462,8 @@ void drawPolygonLidHollow(int numSides, float sideLength, float neckDepth,
   }
   
   // Determine inner shape parameters
-  int innerSides = (enableInnerShape) ? nSidesInner : numSides;
-  float sideLengthInner;
-  
-  if (enableInnerShape) {
-    // Use different inner shape with specified scale
-    float outerPerimeter = sideLength * numSides;
-    sideLengthInner = calculateInnerEdgeLength(outerPerimeter, innerShapeScale, innerSides);
-  } else {
-    // Traditional concentric polygon (backward compatibility)
-    float[] insetResult = new float[2];
-    calculateUniformInset(sideLength, sideLength, wallThickness_px, insetResult);
-    sideLengthInner = insetResult[0];
-  }
+  int innerSides = innerSideCount();
+  float sideLengthInner = innerEdgePx(isTop);   // HollowSize.pde
   
   // Calculate geometry
   float radius = (sideLength / 2.0) / sin(PI / (float)numSides);
@@ -491,8 +480,10 @@ void drawPolygonLidHollow(int numSides, float sideLength, float neckDepth,
   textAlign(CENTER, BOTTOM);
   PVector lidSize = getPolygonLidDimensions(numSides, sideLength, tabDepth_px);
   String labelText = isTop ? "DONUT LID (TOP)" : "DONUT LID (BOTTOM)";
-  if (enableInnerShape && innerSides != numSides) {
-    labelText += " - " + numSides + " outer / " + innerSides + " inner sides";
+  // The side counts go on a line of their own: on one line the label is wider than the lid
+  // and runs into the other lid's label.
+  if (innerShapeOn() && innerSides != numSides) {
+    labelText += "\n" + numSides + " outer / " + innerSides + " inner sides";
   }
   text(labelText, lidSize.x/2, -10);
   popStyle();
@@ -539,9 +530,10 @@ void drawPolygonLidHollow(int numSides, float sideLength, float neckDepth,
   noFill();
   
   // Apply inner shape rotation if enabled
-  if (enableInnerShape) {
+  if (innerShapeOn()) {
     pushMatrix();
-    rotate(radians(innerShapeRotation));
+    // The bottom lid is folded over, so its hole turns the other way on the page.
+    rotate(radians(holePageRotation(innerShapeRotation, isTop)));
   }
   
   // Tab inset = 1/4 of side length (gives tab width = 1/2 side length)
@@ -554,7 +546,7 @@ void drawPolygonLidHollow(int numSides, float sideLength, float neckDepth,
   float tabDepthInner = innerTabDepthPx(apothemInner);   // same as the inner wall strip
   
   // Calculate second fold line position (wall thickness minus 2x paper thickness)
-  float foldLineDepth = (wallThickness - 2 * PAPER_THICKNESS_MM) * MM_current;
+  float foldLineDepth = wallThickness_px - 2 * PAPER_THICKNESS_MM * MM_current;
   
   float neckDepthInner = min(neckDepth * 0.9, tabDepthInner * 0.5);  // Neck should be less than tab depth
   
@@ -599,7 +591,7 @@ void drawPolygonLidHollow(int numSides, float sideLength, float neckDepth,
     popMatrix();
   }
   
-  if (enableInnerShape) {
+  if (innerShapeOn()) {
     popMatrix(); // Close inner rotation matrix
   }
   
@@ -795,7 +787,7 @@ final float INNER_TAB_MIN_MM = 1.0;   // never thinner than this, however tight 
 float innerTabDepthPx(float innerApothem_px) {
   float nominal = INNER_TAB_DEPTH_MM * MM_current;
   float radial  = innerApothem_px * 0.9;
-  float gap     = (wallThickness - 2 * PAPER_THICKNESS_MM) * MM_current;
+  float gap     = wallThickness_px - 2 * PAPER_THICKNESS_MM * MM_current;
   return max(INNER_TAB_MIN_MM * MM_current, min(nominal, min(radial, gap)));
 }
 
@@ -811,98 +803,6 @@ float minApothemForChords(float[] chords) {
   float smax = 0;
   for (float s : chords) smax = max(smax, s);
   return sqrt(max(0, R * R - sq(smax / 2.0)));
-}
-
-// ---------------------------------------------------------------------------
-// INNER SHAPE GEOMETRY CALCULATORS (for donut lids with different inner shapes)
-//------------------------------------------------------------------------------------
-
-// Calculate inner edge length for a different inner polygon shape
-// outerPerimeter: total perimeter of outer polygon (mm or px)
-// innerScale: fraction of outer perimeter for inner (0.3-0.8)
-// nSidesInner: number of sides for inner polygon
-// returns: edge length for inner polygon
-float calculateInnerEdgeLength(float outerPerimeter, float innerScale, int nSidesInner) {
-  float innerPerimeter = outerPerimeter * innerScale;
-  return innerPerimeter / (float)nSidesInner;
-}
-
-// Get dimensions of inner polygon for donut lid
-// nSidesOuter: number of sides for outer polygon
-// outerEdge: edge length of outer polygon
-// nSidesInner: number of sides for inner polygon
-// innerScale: fraction of outer perimeter
-// wallThickness: minimum wall thickness
-// returns: PVector(width, height) or null if invalid
-PVector getInnerPolygonDimensions(int nSidesOuter, float outerEdge, int nSidesInner, 
-                                  float innerScale, float wallThickness) {
-  // Calculate outer circumradius
-  float outerRadius = (outerEdge / 2.0) / sin(PI / nSidesOuter);
-  
-  // Calculate inner perimeter and edge length
-  float outerPerimeter = outerEdge * nSidesOuter;
-  float innerEdge = calculateInnerEdgeLength(outerPerimeter, innerScale, nSidesInner);
-  
-  // Calculate inner circumradius
-  float innerRadius = (innerEdge / 2.0) / sin(PI / nSidesInner);
-  
-  // Validate: inner must fit inside outer with wall thickness
-  if (innerRadius + wallThickness >= outerRadius * 0.95) {
-    println("[WARNING] Inner shape too large - doesn't fit inside outer with wall thickness");
-    return null;
-  }
-  
-  // Calculate bounding box of inner polygon
-  float angleIncrement = TWO_PI / nSidesInner;
-  float startAngle = -HALF_PI - angleIncrement / 2.0;
-  
-  float minX = Float.MAX_VALUE;
-  float maxX = Float.MIN_VALUE;
-  float minY = Float.MAX_VALUE;
-  float maxY = Float.MIN_VALUE;
-  
-  for (int i = 0; i < nSidesInner; i++) {
-    float ang = startAngle + i * angleIncrement;
-    float vx = cos(ang) * innerRadius;
-    float vy = sin(ang) * innerRadius;
-    
-    if (vx < minX) minX = vx;
-    if (vx > maxX) maxX = vx;
-    if (vy < minY) minY = vy;
-    if (vy > maxY) maxY = vy;
-  }
-  
-  float width = maxX - minX;
-  float height = maxY - minY;
-  
-  return new PVector(width, height);
-}
-
-// Validate that inner shape parameters are geometrically valid
-// returns: true if valid, false if inner shape doesn't fit
-boolean validateInnerShapeParameters() {
-  if (!hollowMode || !enableInnerShape) return true;
-  
-  // For uniform mode
-  if (!perEdgeMode && !cuboidMode) {
-    float outerEdge = cellBaseL_px;
-    PVector innerDims = getInnerPolygonDimensions(nSides, outerEdge, nSidesInner, 
-                                                   innerShapeScale, wallThickness_px);
-    return (innerDims != null);
-  }
-  
-  // For per-edge mode, check against smallest edge
-  if (edgeBot_px != null && edgeBot_px.length > 0) {
-    float minEdge = Float.MAX_VALUE;
-    for (float edge : edgeBot_px) {
-      if (edge < minEdge) minEdge = edge;
-    }
-    PVector innerDims = getInnerPolygonDimensions(nSides, minEdge, nSidesInner, 
-                                                   innerShapeScale, wallThickness_px);
-    return (innerDims != null);
-  }
-  
-  return true;
 }
 
 // ==================== RECTANGULAR LID (Cuboid Mode) ====================

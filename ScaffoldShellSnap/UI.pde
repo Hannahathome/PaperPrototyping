@@ -50,6 +50,7 @@ Slider sTessDensity;
 
 // Hollow mode controls
 Toggle tHollowMode;
+Toggle tBotLid, tTopLid;   // leave a lid off the template (printBotLid / printTopLid)
 Slider sWallThickness;
 
 // Inner shape controls (for donut lids)
@@ -58,7 +59,8 @@ Toggle tEnableInnerShape;
 // Dimension display toggle
 Toggle tShowExtraDimensions;
 Slider sInnerSides;
-Slider sInnerScale;
+Toggle tInnerByDiameter;   // inner size by diameter instead of wall thickness (HollowSize.pde)
+Slider sInnerDiameter;
 Slider sInnerRotation;
 
 // UI PARAMETERS & DEFAULT VALUES
@@ -610,6 +612,28 @@ void initShapeUI() {
     .align(ControlP5.LEFT, ControlP5.CENTER)
     .setPaddingX(28);
 
+  // --- LIDS: leave one off the template (not cut, not printed) ---
+  tBotLid = cp5__prism.addToggle("ui_bot_lid")
+    .setPosition(x, y)
+    .setSize(22, 22)
+    .setLabel("Bottom lid")
+    .setColorLabel(color(0))
+    .setValue(printBotLid ? 1 : 0);
+  tBotLid.getCaptionLabel()
+    .setFont(uiFont(13))
+    .align(ControlP5.LEFT, ControlP5.CENTER)
+    .setPaddingX(28);
+  tTopLid = cp5__prism.addToggle("ui_top_lid")
+    .setPosition(x, y)
+    .setSize(22, 22)
+    .setLabel("Top lid")
+    .setColorLabel(color(0))
+    .setValue(printTopLid ? 1 : 0);
+  tTopLid.getCaptionLabel()
+    .setFont(uiFont(13))
+    .align(ControlP5.LEFT, ControlP5.CENTER)
+    .setPaddingX(28);
+
   // --- KRESLING PATTERN TOGGLE ---
   tKresling = cp5__prism.addToggle("ui_kresling")
     .setPosition(x, y)
@@ -658,6 +682,19 @@ void initShapeUI() {
   // Fit the fold-height slider to the shape's valid (shear-producing) range
   updateKreslingFoldHeightRange();
 
+  // Inner wall size: by wall thickness or by inner diameter (HollowSize.pde)
+  tInnerByDiameter = cp5__prism.addToggle("ui_inner_by_diameter")
+    .setPosition(x, y)
+    .setSize(22, 22)
+    .setLabel("SET INNER DIAMETER INSTEAD OF WALL")
+    .setColorLabel(color(0))
+    .setValue(innerSizeByDiameter ? 1 : 0);
+  tInnerByDiameter.getCaptionLabel()
+    .setFont(uiFont(15))
+    .align(ControlP5.LEFT, ControlP5.CENTER)
+    .setPaddingX(31);
+  tInnerByDiameter.setVisible(hollowMode);
+
   // Wall thickness slider (shown when hollow mode is enabled)
   sWallThickness = cp5__prism.addSlider("ui_wall_thickness")
     .setPosition(x, y)
@@ -705,20 +742,20 @@ void initShapeUI() {
   sInnerSides.setVisible(hollowMode && enableInnerShape);
   y += row;
   
-  // Inner Scale slider
-  sInnerScale = cp5__prism.addSlider("ui_inner_scale")
+  // Inner diameter slider, in the wall thickness slider's place when that is what is set
+  sInnerDiameter = cp5__prism.addSlider("ui_inner_diameter")
     .setPosition(x, y)
     .setSize(w, h)
-    .setLabel("Inner Scale (fraction of outer)")
+    .setLabel("Inner diameter (mm)")
     .setColorLabel(color(0))
-    .setRange(0.3, 0.8)
-    .setValue(innerShapeScale)
-    .setDecimalPrecision(2);
-  sInnerScale.getCaptionLabel()
+    .setRange(1, 120)   // as the outer diameters
+    .setValue(innerDiameterMM)
+    .setDecimalPrecision(1);
+  sInnerDiameter.getCaptionLabel()
     .setFont(uiFont(12))
     .align(ControlP5.LEFT, ControlP5.BOTTOM_OUTSIDE)
     .setPaddingX(0);
-  sInnerScale.setVisible(hollowMode && enableInnerShape);
+  sInnerDiameter.setVisible(false);
   y += row;
   
   // Inner Rotation slider
@@ -1628,11 +1665,10 @@ void updateSidebarControlsVisibility() {
   if (sKreslingSegments != null) sKreslingSegments.setVisible(adv && kreslingMode);
   // Hollow shape: in workshop mode too; not in Kresling mode
   if (tHollowMode != null) tHollowMode.setVisible(adv && !kreslingMode);
-  if (sWallThickness != null) sWallThickness.setVisible(adv && hollowMode);
-  if (tEnableInnerShape != null) tEnableInnerShape.setVisible(adv && hollowMode);
-  if (sInnerSides != null) sInnerSides.setVisible(adv && hollowMode && enableInnerShape);
-  if (sInnerScale != null) sInnerScale.setVisible(adv && hollowMode && enableInnerShape);
-  if (sInnerRotation != null) sInnerRotation.setVisible(adv && hollowMode && enableInnerShape);
+  // Kresling places only its own controls (layoutSecondaryToggles), so the lid toggles hide there
+  if (tBotLid != null) tBotLid.setVisible(adv && !kreslingMode);
+  if (tTopLid != null) tTopLid.setVisible(adv && !kreslingMode);
+  updateHollowControlsVisible(adv);
 
   // The Cuboid toggle sits beside the sides control in the main column, and its X and Y
   // sliders replace the diameters, because once it is on they are the primary size controls.
@@ -2326,15 +2362,18 @@ void controlEvent(ControlEvent e) {
     redraw();
     return;
   }
+  if (e.isFrom(tBotLid) || e.isFrom(tTopLid)) {
+    printBotLid = tBotLid.getState();
+    printTopLid = tTopLid.getState();
+    if (shapes != null && selectedShapeIdx < shapes.size()) saveGlobalsTo(shapes.get(selectedShapeIdx));
+    redraw();
+    return;
+  }
   if (e.isFrom(tHollowMode)) {
     hollowMode = tHollowMode.getState();
     // Toggle visibility of hollow mode sliders (only if in Shape tab)
     boolean shapeVisible = (sidebar.activeMainTab == MAIN_TAB_SHAPE);
-    if (sWallThickness != null) sWallThickness.setVisible(hollowMode && shapeVisible);
-    if (tEnableInnerShape != null) tEnableInnerShape.setVisible(hollowMode && shapeVisible);
-    if (sInnerSides != null) sInnerSides.setVisible(hollowMode && enableInnerShape && shapeVisible);
-    if (sInnerScale != null) sInnerScale.setVisible(hollowMode && enableInnerShape && shapeVisible);
-    if (sInnerRotation != null) sInnerRotation.setVisible(hollowMode && enableInnerShape && shapeVisible);
+    updateHollowControlsVisible(shapeVisible);
     // Validate parameters
     if (hollowMode && !validateHollowModeParameters()) {
       println("[WARNING] Hollow mode parameters are invalid for current geometry");
@@ -2362,9 +2401,7 @@ void controlEvent(ControlEvent e) {
     enableInnerShape = tEnableInnerShape.getState();
     // Toggle visibility of inner shape sliders (only if in Shape tab and hollow mode is on)
     boolean shapeVisible = (sidebar.activeMainTab == MAIN_TAB_SHAPE);
-    if (sInnerSides != null) sInnerSides.setVisible(hollowMode && enableInnerShape && shapeVisible);
-    if (sInnerScale != null) sInnerScale.setVisible(hollowMode && enableInnerShape && shapeVisible);
-    if (sInnerRotation != null) sInnerRotation.setVisible(hollowMode && enableInnerShape && shapeVisible);
+    updateHollowControlsVisible(shapeVisible);
     layoutSecondaryToggles();
     setParams(false);
     if (shapes != null && selectedShapeIdx < shapes.size()) saveGlobalsTo(shapes.get(selectedShapeIdx));
@@ -2379,12 +2416,23 @@ void controlEvent(ControlEvent e) {
     redraw();
     return;
   }
-  if (e.isFrom(sInnerScale)) {
-    innerShapeScale = max(0.3, min(0.8, sInnerScale.getValue()));
-    // Validate that inner shape fits inside outer
-    if (!validateHollowModeParameters()) {
-      println("[WARNING] Inner shape too large or doesn't fit properly");
-    }
+  if (e.isFrom(tInnerByDiameter)) {
+    setInnerSizeByDiameter(tInnerByDiameter.getState());
+    // The slider that takes over starts at the size the shape has now
+    boolean prevSync = _syncingUI;
+    _syncingUI = true;
+    sInnerDiameter.setValue(innerDiameterMM);
+    sWallThickness.setValue(wallThickness);
+    _syncingUI = prevSync;
+    updateHollowControlsVisible(sidebar.activeMainTab == MAIN_TAB_SHAPE);
+    layoutSecondaryToggles();
+    setParams(false);
+    if (shapes != null && selectedShapeIdx < shapes.size()) saveGlobalsTo(shapes.get(selectedShapeIdx));
+    redraw();
+    return;
+  }
+  if (e.isFrom(sInnerDiameter)) {
+    innerDiameterMM = sInnerDiameter.getValue();
     setParams(false);
     if (shapes != null && selectedShapeIdx < shapes.size()) saveGlobalsTo(shapes.get(selectedShapeIdx));
     redraw();
@@ -2412,7 +2460,12 @@ void controlEvent(ControlEvent e) {
     return;
   }
   if (e.isFrom(sPatRotation)) {
-    patRotation = sPatRotation.getValue();
+    // The selected shape only. Like every slider here it edits the globals and the record.
+    float deg = sPatRotation.getValue();
+    if (shapes != null && selectedShapeIdx >= 0 && selectedShapeIdx < shapes.size()) {
+      setShapeRotation(shapes.get(selectedShapeIdx), deg);
+    }
+    patRotation = deg;
     redraw();
     return;
   }
@@ -2816,10 +2869,13 @@ void syncUIToSelectedShape() {
     if (sKreslingUnits != null) sKreslingUnits.setValue(kreslingFoldHeight);
     if (sKreslingSegments != null) sKreslingSegments.setValue(kreslingSegments);
     if (tHollowMode    != null) tHollowMode.setValue(hollowMode ? 1 : 0);
+    if (tBotLid        != null) tBotLid.setValue(printBotLid ? 1 : 0);
+    if (tTopLid        != null) tTopLid.setValue(printTopLid ? 1 : 0);
     if (sWallThickness != null) sWallThickness.setValue(wallThickness);
     if (tEnableInnerShape != null) tEnableInnerShape.setValue(enableInnerShape ? 1 : 0);
     if (sInnerSides    != null) sInnerSides.setValue(nSidesInner);
-    if (sInnerScale    != null) sInnerScale.setValue(innerShapeScale);
+    if (tInnerByDiameter != null) tInnerByDiameter.setValue(innerSizeByDiameter ? 1 : 0);
+    if (sInnerDiameter != null) sInnerDiameter.setValue(innerDiameterMM);
     if (sInnerRotation != null) sInnerRotation.setValue(innerShapeRotation);
     // Cuboid mode
     if (tCuboidMode    != null) tCuboidMode.setValue(cuboidMode ? 1 : 0);
@@ -2846,6 +2902,8 @@ void syncUIToSelectedShape() {
     // Lid offsets
     if (sLidOffsetX != null) sLidOffsetX.setValue(uiLidOffsetX);
     if (sLidOffsetY != null) sLidOffsetY.setValue(uiLidOffsetY);
+    // Template rotation (per shape)
+    if (sPatRotation != null) sPatRotation.setValue(patRotation);
   } finally {
     _syncingUI = false;  // always re-enable, even if an exception occurred
   }
@@ -3595,7 +3653,7 @@ void layoutSecondaryToggles() {
   // into its neighbour. ControlP5's getWidth() is just the 22px box, so the caption has to be
   // measured from its text.
   // ADVANCED SHAPES. Light gray cut lines went to the Texture tab, Split strip to Print.
-  controlP5.Toggle[] advToggles = { tHidePanelFolds, tHollowMode, tKresling };
+  controlP5.Toggle[] advToggles = { tHidePanelFolds, tHollowMode, tKresling, tBotLid, tTopLid };
   float colW = (LEFT_SIDEBAR_WIDTH - 2 * SIDEBAR_PADDING) / 2.0;
   int gridRow = 0, gridCol = 0;
   for (int i = 0; i < advToggles.length; i++) {
@@ -3620,10 +3678,11 @@ void layoutSecondaryToggles() {
   int sliderRow = row + 16;
   if (sKreslingUnits    != null && sKreslingUnits.isVisible())    { sKreslingUnits.setPosition(col1X, y);    y += sliderRow; }
   if (sKreslingSegments != null && sKreslingSegments.isVisible()) { sKreslingSegments.setPosition(col1X, y); y += sliderRow; }
+  if (tInnerByDiameter  != null && tInnerByDiameter.isVisible())  { tInnerByDiameter.setPosition(col1X, y);  y += row + 4; }
+  if (sInnerDiameter    != null && sInnerDiameter.isVisible())    { sInnerDiameter.setPosition(col1X, y);    y += sliderRow; }
   if (sWallThickness    != null && sWallThickness.isVisible())    { sWallThickness.setPosition(col1X, y);    y += sliderRow; }
   if (tEnableInnerShape != null && tEnableInnerShape.isVisible()) { tEnableInnerShape.setPosition(col1X, y); y += row + 4; }
   if (sInnerSides       != null && sInnerSides.isVisible())       { sInnerSides.setPosition(col1X, y);       y += sliderRow; }
-  if (sInnerScale       != null && sInnerScale.isVisible())       { sInnerScale.setPosition(col1X, y);       y += sliderRow; }
   if (sInnerRotation    != null && sInnerRotation.isVisible())    { sInnerRotation.setPosition(col1X, y);    y += sliderRow; }
   shapeStackBottomY = y;
 }
@@ -3662,6 +3721,9 @@ void setCuboidControlsVisible(boolean vis) {
   if (sNSides != null) sNSides.setVisible(showDiam);
   if (btnSidesMinus != null) btnSidesMinus.setVisible(showDiam);
   if (btnSidesPlus != null) btnSidesPlus.setVisible(showDiam);
+
+  // A cuboid has no inner diameter and no different inner shape
+  updateHollowControlsVisible(inShapeTab && advancedOpen);
 
   // Keep the secondary toggle group at the anchor matching the current cuboid state
   layoutSecondaryToggles();

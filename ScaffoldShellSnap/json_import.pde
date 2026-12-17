@@ -249,6 +249,7 @@ ShapeSpec buildShapeFromJSON(JSONObject e) {
   if (markerSet != 0 && m == null) initMarkers("aruco1024_px.png");
   s.nRep             = 1;
   s.repPositions     = null;
+  s.patRotation      = 0;
   s.repPages         = new int[] { currentPage };
 
   // Optional solid fill colour: "#RRGGBB"
@@ -264,9 +265,17 @@ ShapeSpec buildShapeFromJSON(JSONObject e) {
     s.cuboidMode    = false;
     s.hollowMode    = e.getString("type", "").equals("hollow");
     s.wallThickness = e.getFloat("wall_thickness_mm", s.wallThickness);
+    s.innerSizeByDiameter = e.hasKey("inner_diameter_mm");
+    s.innerDiameterMM     = e.getFloat("inner_diameter_mm", s.innerDiameterMM);
+    s.enableInnerShape    = e.hasKey("inner_sides");
+    s.nSidesInner         = e.getInt("inner_sides", s.nSidesInner);
+    s.innerShapeRotation  = e.getFloat("inner_rotation_deg", 0);
     s.tabDepth      = e.getFloat("tab_depth_mm", s.tabDepth);
     s.flapDepth     = e.getFloat("flap_depth_mm", s.flapDepth);
   }
+  // Lids left off the template; absent means the lid is there
+  s.printBotLid = e.getBoolean("bottom_lid", true);
+  s.printTopLid = e.getBoolean("top_lid", true);
   if (e.hasKey("scaffold")) applyScaffoldJSON(s.frame, e.getJSONObject("scaffold"));
 
   return s;

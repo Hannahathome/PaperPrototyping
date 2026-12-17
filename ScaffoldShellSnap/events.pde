@@ -66,8 +66,8 @@ void mousePressed() {
   // move it on the page. The 3D view can only offer this when the wall happens to be facing
   // you; here it is always available, and exact.
   if (!view3DMode && connections != null && !connections.isEmpty()) {
-    PVector mMM = screenToPatternMM(mouseX, mouseY);
-    int picked = pickPanelConnectionAt(mMM.x, mMM.y);
+    PVector mMM = stripPointerMM();
+    int picked = mMM == null ? -1 : pickPanelConnectionAt(mMM.x, mMM.y);
     if (picked >= 0) {
       Connection pc = connections.get(picked);
       PVector local = panelConnectionLocalAt(pc, mMM.x, mMM.y);
@@ -83,7 +83,7 @@ void mousePressed() {
 
   // Base slit (mounting cutout) drag pick — move each shape's slit pattern within the base
   if (baseSlitFreePlace && (baseEnabled || baseOnly) && _baseDrawnValid && !view3DMode) {
-    PVector mMM = screenToPatternMM(mouseX, mouseY);
+    PVector mMM = basePointerMM();
     float bcx = _baseBBoxX + _baseBBoxW / 2.0;
     float bcy = _baseBBoxY + _baseBBoxH / 2.0;
     ensureBaseSlitOffsets();
@@ -100,7 +100,7 @@ void mousePressed() {
 
   // Base plate drag pick — move the whole base cutout in the preview
   if ((baseEnabled || baseOnly) && _baseDrawnValid && !view3DMode) {
-    PVector mMM = screenToPatternMM(mouseX, mouseY);
+    PVector mMM = basePointerMM();
     if (mMM.x >= _baseBBoxX && mMM.x <= _baseBBoxX + _baseBBoxW &&
         mMM.y >= _baseBBoxY && mMM.y <= _baseBBoxY + _baseBBoxH) {
       draggedBase = true;
@@ -122,18 +122,24 @@ void mousePressed() {
         syncUIToSelectedShape();
       }
       selectedRepIdx  = picked[1];
+      selectedLidPart = picked[2] == 1;
+      draggedLidPart  = selectedLidPart;
       draggedShapeIdx = picked[0];
       draggedRepIdx   = picked[1];
       PVector mMM = screenToPatternMM(mouseX, mouseY);
-      PVector rp  = shapes.get(draggedShapeIdx).repPositions[draggedRepIdx];
+      PVector rp  = draggedRepPosition();
       dragOffset.set(mMM.x - rp.x, mMM.y - rp.y);
+      // One piece of the template, unless Shift is held (TemplateParts.pde)
+      draggedPartKind = (keyPressed && keyCode == SHIFT) ? TP_NONE
+                      : partUnderPointer(shapes.get(picked[0]), picked[1], picked[2] == 1, mMM);
+      partDragLastMM.set(mMM);
       return;
     }
   }
   
   // Cutout drag pick — check on canvas in 2D mode
   if (!view3DMode && cutouts != null && cutouts.size() > 0) {
-    PVector mMM = screenToPatternMM(mouseX, mouseY);
+    PVector mMM = cutoutPointerMM();
     // Transform mouse into lid-rotated coordinate space
     PVector lidC = getTopLidCenterMM();
     float angle = -radians(uiTopLidRotation);
@@ -575,6 +581,8 @@ void mouseReleased() {
   // Reset free placement drag
   draggedShapeIdx = -1;
   draggedRepIdx   = -1;
+  draggedLidPart  = false;
+  draggedPartKind = TP_NONE;
   // Reset cutout drag
   draggedCutoutIdx = -1;
   // Reset a Scaffold tab slider drag
@@ -663,9 +671,17 @@ void mouseDragged() {
   // Free placement drag
   if (freePlacementMode && draggedShapeIdx >= 0 && draggedRepIdx >= 0) {
     ShapeSpec _ds = shapes.get(draggedShapeIdx);
+    if (draggedPartKind != TP_NONE) {
+      // One piece: move it by how far the pointer went since the last event
+      PVector mMM = screenToPatternMM(mouseX, mouseY);
+      tpMovePart(draggedPartKind, mMM.x - partDragLastMM.x, mMM.y - partDragLastMM.y);
+      partDragLastMM.set(mMM);
+      redraw();
+      return;
+    }
     if (_ds.repPositions != null && draggedRepIdx < _ds.repPositions.length) {
       PVector mMM = screenToPatternMM(mouseX, mouseY);
-      _ds.repPositions[draggedRepIdx].set(mMM.x - dragOffset.x, mMM.y - dragOffset.y);
+      draggedRepPosition().set(mMM.x - dragOffset.x, mMM.y - dragOffset.y);
       // Keep global repPositions in sync for the selected shape
       if (draggedShapeIdx == selectedShapeIdx) repPositions = _ds.repPositions;
     }
@@ -677,7 +693,8 @@ void mouseDragged() {
   // Wall-connection drag on the page. Both this and the slit drawing go through
   // sidePanelPosesPx(), so the ring under the pointer is the ring that gets cut.
   if (draggedPanelConnIdx >= 0 && connections != null && draggedPanelConnIdx < connections.size()) {
-    PVector mMM = screenToPatternMM(mouseX, mouseY);
+    PVector mMM = stripPointerMM();
+    if (mMM == null) return;
     Connection c = connections.get(draggedPanelConnIdx);
     PVector local = panelConnectionLocalAt(c, mMM.x, mMM.y);
     if (local != null) {
@@ -688,7 +705,7 @@ void mouseDragged() {
   }
 
   if (draggedSlitIdx >= 0 && draggedSlitIdx < baseSlitOffsets.size()) {
-    PVector mMM = screenToPatternMM(mouseX, mouseY);
+    PVector mMM = basePointerMM();
     float bcx = _baseBBoxX + _baseBBoxW / 2.0;
     float bcy = _baseBBoxY + _baseBBoxH / 2.0;
     baseSlitOffsets.get(draggedSlitIdx).set(mMM.x - slitDragGrab.x - bcx, mMM.y - slitDragGrab.y - bcy);
@@ -698,7 +715,7 @@ void mouseDragged() {
 
   // Base plate drag
   if (draggedBase) {
-    PVector mMM = screenToPatternMM(mouseX, mouseY);
+    PVector mMM = basePointerMM();
     baseOffsetX = constrain(mMM.x - baseDragGrab.x, -200, 200);
     baseOffsetY = constrain(mMM.y - baseDragGrab.y - _baseAnchorYmm, -200, 200);
     boolean prev = _syncingUI;
@@ -721,7 +738,7 @@ void mouseDragged() {
 
   // Cutout drag
   if (draggedCutoutIdx >= 0 && draggedCutoutIdx < cutouts.size()) {
-    PVector mMM = screenToPatternMM(mouseX, mouseY);
+    PVector mMM = cutoutPointerMM();
     // Transform mouse into lid-rotated coordinate space
     PVector lidC = getTopLidCenterMM();
     float angle = -radians(uiTopLidRotation);
@@ -859,7 +876,8 @@ void handleTemplateEditModeClick() {
 
 // ---------------------------------------------------------------------------
 // Hit-test all shapes and their rep copies.
-// Returns int[2] = {shapeIdx, repIdx}, or {-1, -1} if nothing was hit.
+// Returns int[3] = {shapeIdx, repIdx, part}, or {-1, -1, 0} if nothing was hit. part is 1
+// when the hit is a copy's lids printed on a page apart from its strip (Pages.pde), else 0.
 // Checks in reverse draw order so the topmost-drawn copy is picked first.
 // Requires each shape's cachedBBox to be populated by the draw loop.
 // ---------------------------------------------------------------------------
@@ -869,26 +887,34 @@ int[] pickShape(float sx, float sy) {
 
 // The same for a position already in pattern mm, on a given page.
 int[] pickShapeAt(PVector mMM, int page) {
-  if (shapes == null) return new int[]{-1, -1};
+  if (shapes == null) return new int[]{-1, -1, 0};
   for (int si = shapes.size() - 1; si >= 0; si--) {
     ShapeSpec _ps = shapes.get(si);
     if (_ps.repPositions == null || _ps.cachedBBox == null) continue;
-    float bboxWmm = _ps.cachedBBox.x / MM_current;
-    float bboxHmm = _ps.cachedBBox.y / MM_current;
-    // cachedBBox.z = overallLeft in px (≤ 0); cachedBBoxTop = overallTop in px (≤ -tabDepth)
-    float leftOffMm = _ps.cachedBBox.z / MM_current;
-    float topOffMm  = _ps.cachedBBoxTop / MM_current;
     for (int ri = _ps.repPositions.length - 1; ri >= 0; ri--) {
+      // Lids apart: their box is placed by repLidPositions, its top-left at that point
+      if (lidsApart(_ps, ri) && repLidPage(_ps, ri) == page) {
+        PVector off = lidPassOffset(_ps, ri, _ps.cachedLidTop);   // px
+        float[] lb = lidPartBox(_ps);
+        if (boxHasMM(lb, toCopyMM(_ps, off, mMM))) {
+          return new int[]{si, ri, 1};
+        }
+      }
       if (repPage(_ps, ri) != page) continue;
-      float px = _ps.repPositions[ri].x + leftOffMm;
-      float py = _ps.repPositions[ri].y + topOffMm;
-      if (mMM.x >= px && mMM.x <= px + bboxWmm &&
-          mMM.y >= py && mMM.y <= py + bboxHmm) {
-        return new int[]{si, ri};
+      // box = { left, top, w, h } in px; left ≤ 0, top ≤ -tabDepth
+      float[] box = stripPartBox(_ps, ri);
+      if (boxHasMM(box, toCopyMM(_ps, repOffset(_ps, ri, _ps.cachedBBox), mMM))) {
+        return new int[]{si, ri, 0};
       }
     }
   }
-  return new int[]{-1, -1};
+  return new int[]{-1, -1, 0};
+}
+
+// Whether a { left, top, w, h } box in px holds a point in mm, both in the same copy frame.
+boolean boxHasMM(float[] box, PVector p) {
+  float x = p.x * MM_current, y = p.y * MM_current;
+  return x >= box[0] && x <= box[0] + box[2] && y >= box[1] && y <= box[1] + box[3];
 }
 
 // Legacy single-shape helper (kept for callers that still reference it).

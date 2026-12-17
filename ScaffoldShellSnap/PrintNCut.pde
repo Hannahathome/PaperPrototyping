@@ -73,14 +73,25 @@ void drawFrontPDF() {
     strokeWeight(1);
     renderPageTextures(art, pages[pi]);
 
+    // SOLID FILL FIRST, so every texture sits on top of it (fillLayer, color_fill.pde)
+    pushMatrix();
+    noStroke();
+    fillLayer = FILL_ONLY;
+    drawPageTemplates(pages[pi], false);
+    fillLayer = FILL_INLINE;
+    popMatrix();
+    stroke(0);
+
     // Composite high-res texture into PDF, scaled down to 72 DPI coordinate space
     image(art, 0, 0, widthA4, heightA4);
 
-    // VECTOR LAYER (72 DPI - native PDF resolution)
+    // VECTOR LAYER (72 DPI - native PDF resolution), the fill already drawn
     pushMatrix();
     drawCalibCrosses();
     strokeWeight(0.5);  // Thinner lines for fold/cut outlines
+    fillLayer = FILL_SKIP;
     drawPageTemplates(pages[pi], false);
+    fillLayer = FILL_INLINE;
     popMatrix();
   }
   lastExportPageCount = pages.length;
@@ -117,13 +128,21 @@ void renderPageTextures(PGraphics art, int page) {
     loadGlobalsFrom(_ts);
     setParams(false);
     PVector bboxTex = getTemplateBBox();
+    float lidTop = _bboxLidTopTemp;
     for (int rep = 0; rep < _ts.nRep; rep++) {
-      if (repPage(_ts, rep) != page) continue;
-      art.pushMatrix();
-      PVector repOff = repOffset(_ts, rep, bboxTex);
-      art.translate(repOff.x, repOff.y);
-      drawTexturesForPrinting(art);  // Draws at 300 DPI coordinates
-      art.popMatrix();
+      // Strip pass, then the lids pass when they are apart; see drawPageView()
+      boolean apart = lidsApart(_ts, rep);
+      for (int pass = 0; pass < 2; pass++) {
+        boolean lidPass = pass == 1;
+        if (lidPass ? !(apart && repLidPage(_ts, rep) == page) : repPage(_ts, rep) != page) continue;
+        drawPart = lidPass ? PART_LIDS : (apart ? PART_STRIP : PART_ALL);
+        art.pushMatrix();
+        PVector repOff = lidPass ? lidPassOffset(_ts, rep, lidTop) : repOffset(_ts, rep, bboxTex);
+        art.translate(repOff.x, repOff.y);
+        drawTexturesForPrinting(art);  // Draws at 300 DPI coordinates, and applies the rotation
+        art.popMatrix();
+        drawPart = PART_ALL;
+      }
       _texRunIdx++;
     }
   }
@@ -143,7 +162,6 @@ void renderPageTextures(PGraphics art, int page) {
 // drift apart. Caller owns the matrix.
 void drawPageTemplates(int page, boolean cut) {
   translate(patX_px, patY_px);
-  rotate(radians(patRotation));
   _baseDrawnThisFrame = !basePlateOnPage(page);   // base plate draws once, on its own page
   int autoIdx = (shapes.size() > 0) ? shapes.get(0).markerStartIndex : Start_Index;
   for (int si = 0; si < shapes.size(); si++) {
@@ -152,15 +170,25 @@ void drawPageTemplates(int page, boolean cut) {
     setParams(cut);
     _drawingShapeIdx = si;   // tells drawConnectionSlits() whose lid it is drawing
     PVector bbox = getTemplateBBox();
+    float lidTop = _bboxLidTopTemp;
     for (int rep = 0; rep < s.nRep; rep++) {
       if (autoMarkerIDs) { Start_Index = autoIdx; autoIdx += markerIdsPerCopy(s); }
       else Start_Index = s.markerStartIndex + rep * max(1, markerIdsPerCopy(s));
-      if (repPage(s, rep) != page) continue;  // after the ID, see Pages.pde
-      pushMatrix();
-      PVector repOff = repOffset(s, rep, bbox);
-      translate(repOff.x, repOff.y);
-      drawPlan(!cut);
-      popMatrix();
+      // Strip pass, then the lids pass when they are apart. Each is skipped on a page it is
+      // not on -- after the ID, see Pages.pde.
+      boolean apart = lidsApart(s, rep);
+      for (int pass = 0; pass < 2; pass++) {
+        boolean lidPass = pass == 1;
+        if (lidPass ? !(apart && repLidPage(s, rep) == page) : repPage(s, rep) != page) continue;
+        drawPart = lidPass ? PART_LIDS : (apart ? PART_STRIP : PART_ALL);
+        pushMatrix();
+        PVector repOff = lidPass ? lidPassOffset(s, rep, lidTop) : repOffset(s, rep, bbox);
+        translate(repOff.x, repOff.y);
+        rotate(radians(s.patRotation));   // this shape only (Pages.pde)
+        drawPlan(!cut);
+        popMatrix();
+        drawPart = PART_ALL;
+      }
     }
   }
   _drawingShapeIdx = -1;

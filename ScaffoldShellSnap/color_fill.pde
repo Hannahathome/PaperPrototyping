@@ -252,3 +252,56 @@ void drawSolidColorVarLid(float[] sidePx, color c) {
   popMatrix();
   popStyle();
 }
+
+//----------------------------------------------------------------------
+// FILL LAYER - the solid fill always sits below every texture
+//
+// drawPlan() draws a shape's solid fill and, on screen, its textures. Within drawPlan() the
+// fill comes first in every piece (strip, split halves, each lid), and the lid images are
+// drawn right after their lid's fill by drawLidTextureInFrame().
+//
+// The PDF cannot do it in one call: its textures are a 300 DPI raster placed on the page
+// before the vector layer, and the fill is vector. So the export draws the fill on its own
+// first (FILL_ONLY), then the raster, then everything else with the fill left out
+// (FILL_SKIP). Everything else uses FILL_INLINE. Always put it back afterwards.
+//----------------------------------------------------------------------
+
+final int FILL_INLINE = 0, FILL_ONLY = 1, FILL_SKIP = 2;
+int fillLayer = FILL_INLINE;
+
+// Anything that is not the solid fill: outlines, folds, textures, markers, slits, labels.
+boolean ink() { return fillLayer != FILL_ONLY; }
+
+// The solid fill, in this pass, for this shape.
+boolean solidFillHere() {
+  return fillLayer != FILL_SKIP && fillColorEnabled && !bExportingCutFile;
+}
+
+// The loaded shape's image on one lid, drawn inside that lid's own matrix in drawPlan(),
+// straight after the lid's fill so the fill stays underneath. Screen only: the PDF gets its
+// lid images from the 300 DPI layer (drawTexturesForPrinting).
+void drawLidTextureInFrame(boolean isTop) {
+  if (!ink() || bSavePDF || bExportingCutFile || sidebar == null || !canTexture(g)) return;
+  if (isTop ? !sidebar.topLidEnabled : !sidebar.bottomLidEnabled) return;
+  boolean perEdge = (perEdgeMode || cuboidMode) && edgeTop_px != null && edgeBot_px != null;
+  if (sideTextureMode == TEX_WRAP_FULL) {
+    if (!wrapActive()) return;
+    PVector c = lidCentroidInPiecePx(isTop);   // as drawWrapLidsOnPlan()
+    pushMatrix();
+    translate(c.x, c.y);
+    drawWrapCapToPG(g, isTop, !isTop);
+    popMatrix();
+    return;
+  }
+  PImage img = isTop ? lidImgTop : lidImgBot;
+  if (img == null) return;
+  float[] edges = isTop ? edgeTop_px : edgeBot_px;
+  if (perEdge && cuboidMode) {
+    drawTessellatedRectangularLidToPG(g, edges[0], edges[1], img, tessellationDensity, lidKeepAspect);
+  } else if (perEdge) {
+    drawTessellatedPolygonLidVarToPG(g, edges, img, tessellationDensity, lidKeepAspect);
+  } else {
+    drawTessellatedPolygonLidToPG(g, nSides, isTop ? cellTopL_px : cellBaseL_px, img,
+                                  tessellationDensity, lidKeepAspect);
+  }
+}

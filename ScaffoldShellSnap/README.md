@@ -145,6 +145,8 @@ the load dialog says when that applies.
 | `LidFrame.pde` | Canonical lid coordinate frame shared by the pattern and the 3D view |
 | `SidePanelFrame.pde` | The same, for one panel of the side strip |
 | `Connection.pde` | Connected shapes — model, mounting slits, 3D face picking |
+| `HollowSize.pde` | How big a hollow shape's inner wall is |
+| `HollowJoint.pde` | Connecting hollow shapes — inner slits, ring checks, equal holes |
 | `ConnectionUndo.pde` | Undo/redo for connection editing |
 | `StripRotation.pde` | Rotating the bent-strip texture |
 | `texturesnew.pde`, `textures_triangles.pde` | Texture loading, mapping, strip bending |
@@ -303,6 +305,22 @@ the preview as a dashed outline with a centre cross, is fixed at the centre (two
 polygons meet in exactly one way), and puts nothing on the page. Two cuboids only match when
 their rectangles line up: spin 0 or 180, or 90 or 270 if one is the other turned on its side.
 
+**Hollow shapes** connect both ways round too: a tube on a solid lid or wall, anything on a
+tube's ring-shaped lid or wall, and tubes on each other.
+
+- A tube is held by its outer *and* its inner lid tabs, so the host gets two rings of slits.
+  The host itself is never opened up: a solid lid under a tube stays closed.
+- On a tube's wall, only the outer wall is cut. Fold the tabs flat in the gap behind it.
+- On a ring lid, every slit needs 1 mm of paper on both sides. Where one lands in the hole, or
+  too close to an edge, the joint turns red with a warning. It can still be exported.
+- A tube on a solid lid of its own size gets slits for the inner tabs only, as the outer edges
+  tab together.
+- Two tubes of the same outer size get **equal holes**: the attached shape takes over the host's
+  inner shape, size and rotation. After that, changing either one changes the other, and so on
+  through a whole stack. Both the Connect notes and the size slider's caption say so. Detaching
+  or undoing the joint ends the link but leaves the sizes as they are.
+- The pairing mark of a tube goes on one of its outer tabs, as there is no paper in the middle.
+
 **Cuboids** connect both ways round, to regular shapes and to each other: a cuboid can stand
 on a regular shape's lid or wall, and a regular shape (or another cuboid) can stand on any of
 a cuboid's lids or walls. A cuboid child cuts a rectangular slit ring, and each cuboid wall is
@@ -314,8 +332,8 @@ slit ring is the mirror image of the child's own tab pattern, on every face. It 
 same way as the child does in the 3D view. Each slit therefore sits under the half of the
 edge that carries the child's tab.
 
-Scope: uniform regular polygons and cuboids. Per-edge and hollow shapes are refused rather
-than mis-placed, and so are kresling walls — the strip is
+Scope: uniform regular polygons, hollow or not, and cuboids. Per-edge shapes and hollow cuboids
+are refused rather than mis-placed, and so are kresling walls — the strip is
 sheared as a whole, which would shear a slit ring without shearing the child pushing through
 it. A shape can host many children and chains nest up to 8 deep, but a shape can only hang
 off one parent. Giving a shape fewer sides detaches anything mounted on a wall that no longer

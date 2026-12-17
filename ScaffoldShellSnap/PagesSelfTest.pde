@@ -16,6 +16,9 @@ void pagesSelfTestRun() {
   pagesTestCutArea();
   pagesTestOverview();
   pagesTestOverviewDrag();
+  pagesTestLidsApart();
+  pagesTestRotation();
+  pagesTestParts();
   println("[PAGES SELFTEST] " + (_pgChecks - _pgFails) + "/" + _pgChecks + " passed"
         + (_pgFails == 0 ? "" : "   <-- " + _pgFails + " FAILED"));
   exit();
@@ -34,6 +37,8 @@ void pgReset() {
   shapes.get(0).nRep = 1; shapes.get(0).repPages = new int[]{ 0 };
   shapes.get(1).nRep = 2; shapes.get(1).repPages = new int[]{ 0, 1 };
   shapes.get(2).nRep = 1; shapes.get(2).repPages = new int[]{ 3 };
+  for (ShapeSpec s : shapes) { s.repLidPages = null; s.repLidPositions = null; }
+  selectedLidPart = false;
   pageCount = 5;
   currentPage = 0;
   selectedShapeIdx = 0;
@@ -268,4 +273,275 @@ float[] pgScreenOn(int page, float xMM, float yMM, float[] grid) {
 void pgPointer(float[] p) {
   mouseX = round(p[0]);
   mouseY = round(p[1]);
+}
+
+// Lids printed on a page apart from their strip.
+void pagesTestLidsApart() {
+  println(" lids apart");
+  pgReset();
+  pageOverview = false;
+  for (ShapeSpec s : shapes) {
+    s.cachedBBox = new PVector(105 * MM_current, 155 * MM_current, 0);  // strip 0..80, lids 90..150
+    s.cachedBBoxTop = 0;
+    s.cachedLidTop = 90 * MM_current;
+    s.cachedLidW = 105 * MM_current;
+    s.cachedLidH = 65 * MM_current;
+    s.cachedLidBox = null;     // fall back to the faked lid group above
+    s.cachedStripBox = new float[]{ 0, 0, 105 * MM_current, 90 * MM_current };
+    s.cachedParts = null;
+    s.repPositions = new PVector[s.nRep];
+    for (int i = 0; i < s.nRep; i++) s.repPositions[i] = new PVector(10, 20);
+  }
+  ShapeSpec s0 = shapes.get(0);
+  pgCheck("lids start with their strip", !lidsApart(s0, 0) && repLidPage(s0, 0) == -1, "");
+  pgCheck("a copy past the lid list keeps its lids", repLidPage(shapes.get(1), 1) == -1, "");
+
+  currentPage = 0;
+  selectedShapeIdx = 0;
+  selectedRepIdx = 0;
+  toggleLidsApart(s0, 0);
+  pgCheck("the lids go to the page after the strip", repLidPage(s0, 0) == 1, str(repLidPage(s0, 0)));
+  pgCheck("the strip stays", repPage(s0, 0) == 0, "");
+  pgCheck("the view follows the lids", currentPage == 1, str(currentPage));
+  pgCheck("the lids start where the copy starts", s0.repLidPositions[0].x == 10 && s0.repLidPositions[0].y == 20, "");
+  PVector off = lidPassOffset(s0, 0, s0.cachedLidTop);
+  pgCheck("the lid pass puts the lid group's top at its position",
+          abs(off.y + s0.cachedLidTop - 20 * MM_current) < 0.01, str(off.y));
+  pgCheck("the strip box stops above the lids",
+          abs(stripPartBox(s0, 0)[3] - 90 * MM_current) < 0.01, str(stripPartBox(s0, 0)[3]));
+
+  // Pages 0, 1 (lids), 3 have parts; 1 already had shape 1's second copy
+  pgReset();
+  ensureLidArrays(shapes.get(2));
+  shapes.get(2).repLidPages[0] = 4;
+  int[] pages = usedPages();
+  pgCheck("a page holding only lids is used", pages.length == 4 && pages[3] == 4, str(pages.length));
+
+  // Picking on the lids page finds the lids, not the strip
+  pgReset();
+  // The other shapes out of the way, or they are picked first as the topmost
+  for (ShapeSpec s : shapes) for (int i = 0; i < s.nRep; i++) s.repPositions[i] = new PVector(400, 400);
+  s0.repPositions[0].set(10, 20);
+  currentPage = 0;
+  toggleLidsApart(s0, 0);
+  int[] hit = pickShapeAt(new PVector(30, 40), 1);
+  pgCheck("a pick on the lids page finds the lids", hit[0] == 0 && hit[1] == 0 && hit[2] == 1,
+          hit[0] + "/" + hit[1] + "/" + hit[2]);
+  hit = pickShapeAt(new PVector(30, 140), 0);
+  pgCheck("the strip page no longer picks where the lids were", hit[0] != 0, hit[0] + "/" + hit[2]);
+  hit = pickShapeAt(new PVector(30, 40), 0);
+  pgCheck("the strip is still picked on its page", hit[0] == 0 && hit[2] == 0, hit[0] + "/" + hit[2]);
+
+  // Move on the lids page moves the lids only
+  currentPage = 1;
+  selectedShapeIdx = 0;
+  selectedRepIdx = 0;
+  selectedLidPart = true;
+  moveSelectedCopy(1);
+  pgCheck("Move on the lids page moves the lids", repLidPage(s0, 0) == 2 && repPage(s0, 0) == 0,
+          repLidPage(s0, 0) + "/" + repPage(s0, 0));
+
+  // Removing the strip's page keeps the lids apart, one page earlier
+  currentPage = 1;
+  removeCurrentPage();
+  pgCheck("removing a page shifts lid pages too", repLidPage(s0, 0) == 1, str(repLidPage(s0, 0)));
+
+  // Bringing them back
+  currentPage = 1;
+  toggleLidsApart(s0, 0);
+  pgCheck("the lids come back to the strip", !lidsApart(s0, 0), "");
+  pgCheck("the view goes back to the strip", currentPage == 0, str(currentPage));
+  pgCheck("drawing defaults to the whole copy", drawPart == PART_ALL && partStrip() && partLids(), "");
+
+  // Dragging the lids to another sheet in the overview
+  pgReset();
+  for (ShapeSpec s : shapes) for (int i = 0; i < s.nRep; i++) s.repPositions[i] = new PVector(400, 400);
+  s0.repPositions[0].set(10, 20);
+  currentPage = 0;
+  toggleLidsApart(s0, 0);            // lids on page 2 (index 1) at 10, 20
+  pageOverview = true;
+  _pageBarDrawn = true;
+  float[] grid = overviewGridNow();
+  pgPointer(pgScreenOn(1, 30, 40, grid));
+  pgCheck("a press on the lids in the overview is handled", handleOverviewClick() && ovDragging, "");
+  pgCheck("the press grabs the lids", draggedLidPart && selectedLidPart, "");
+  pgPointer(pgScreenOn(2, 70, 60, grid));
+  dragCopyInOverview();
+  endOverviewDrag();
+  mouseReleased();
+  pgCheck("the lids move to the sheet they were dropped on", repLidPage(s0, 0) == 2, str(repLidPage(s0, 0)));
+  pgCheck("the strip stays on its sheet", repPage(s0, 0) == 0, str(repPage(s0, 0)));
+  pgCheck("the lids land where they were dropped", s0.repLidPositions[0].dist(new PVector(50, 40)) < 1,   // a screen px is ~0.6 mm here
+          s0.repLidPositions[0].toString());
+  pgCheck("the strip did not move", s0.repPositions[0].x == 10 && s0.repPositions[0].y == 20, "");
+  pgCheck("the lid drag state is cleared", !draggedLidPart, "");
+  pageOverview = false;
+}
+
+// Template rotation belongs to one shape (Pages.pde)
+void pagesTestRotation() {
+  println(" template rotation");
+  pgReset();
+  pageOverview = false;
+  selectedShapeIdx = 0;
+  for (ShapeSpec s : shapes) {
+    s.patRotation = 0;
+    s.repPositions = new PVector[s.nRep];
+    for (int i = 0; i < s.nRep; i++) s.repPositions[i] = new PVector(400, 400);
+    loadGlobalsFrom(s);
+    setParams(false);
+    pgCacheParts(s);
+  }
+  ShapeSpec s = shapes.get(0), other = shapes.get(1);
+  s.repPositions[0].set(60, 70);
+  loadGlobalsFrom(s);
+  setParams(false);
+
+  float[] b = stripPartBox(s, 0);
+  PVector mid = new PVector((b[0] + b[2] / 2) / MM_current, (b[1] + b[3] / 2) / MM_current);
+  PVector onPage = PVector.add(s.repPositions[0], mid);
+  setShapeRotation(s, 35);
+  loadGlobalsFrom(s);
+  pgCheck("the selected shape turns", s.patRotation == 35 && patRotation == 35, str(patRotation));
+  pgCheck("the others do not", other.patRotation == 0 && other.repPositions[0].x == 400, str(other.patRotation));
+  PVector back = toCopyMM(s, repOffset(s, 0, s.cachedBBox), onPage);
+  pgCheck("it turns about its middle", back.dist(mid) < 0.01, back + " / " + mid);
+  int[] hit = pickShapeAt(onPage, repPage(s, 0));
+  pgCheck("a press on the turned template finds it", hit[0] == 0, str(hit[0]));
+  loadGlobalsFrom(other);
+  pgCheck("loading another shape brings its own rotation", patRotation == 0, str(patRotation));
+  loadGlobalsFrom(s);
+
+  // Dragging a lid follows the pointer along the page although the lid frame is turned
+  float[] l0 = tpPartRect(s, TP_BOT_LID);
+  PVector c0 = rotatedBy(l0[0] + l0[2] / 2, l0[1] + l0[3] / 2, 35);
+  tpMovePart(TP_BOT_LID, 12, -7);
+  pgCacheParts(s);
+  float[] l1 = tpPartRect(s, TP_BOT_LID);
+  PVector c1 = rotatedBy(l1[0] + l1[2] / 2, l1[1] + l1[3] / 2, 35);
+  pgCheck("a lid on a turned template follows the pointer",
+          PVector.sub(c1, c0).div(MM_current).dist(new PVector(12, -7)) < 0.01, PVector.sub(c1, c0).div(MM_current).toString());
+
+  // Placed automatically, a turned template keeps its corner on the sheet
+  PVector g = gridOffset(90, s.cachedBBox, s.cachedBBoxTop, 0);
+  float[] r = tpRotatedBox(s.cachedBBox.z, s.cachedBBoxTop, s.cachedBBox.x, s.cachedBBox.y, 90, 0, 0);
+  pgCheck("the grid keeps a turned template on the sheet",
+          abs(g.x + r[0] - s.cachedBBox.z) < 0.01 && abs(g.y + r[1] - s.cachedBBoxTop) < 0.01, "");
+  s.patRotation = 0;
+  loadGlobalsFrom(s);
+}
+
+// Arranging the pieces of one template (TemplateParts.pde)
+void pagesTestParts() {
+  println(" arranging the parts");
+  pgReset();
+  pageOverview = false;
+  selectedShapeIdx = 0;
+  ShapeSpec s = shapes.get(0);
+  s.nRep = 1;
+  s.repPositions = new PVector[]{ new PVector(20, 30) };
+  loadGlobalsFrom(s);
+  uiLidOffsetX = uiLidOffsetY = 0;
+  uiBotLidOffsetX = uiBotLidOffsetY = uiTopLidOffsetX = uiTopLidOffsetY = 0;
+  saveGlobalsTo(s);
+  setParams(false);
+  pgCacheParts(s);
+
+  float[] bot0 = tpPartRect(s, TP_BOT_LID), top0 = tpPartRect(s, TP_TOP_LID), strip0 = tpPartRect(s, TP_STRIP);
+  pgCheck("a template has a strip and two lids", bot0 != null && top0 != null && strip0 != null, "");
+  float w0 = s.cachedBBox.x;
+
+  // The pointer on the top lid's middle picks the top lid
+  PVector tc = new PVector(20 + (top0[0] + top0[2] / 2) / MM_current, 30 + (top0[1] + top0[3] / 2) / MM_current);
+  int[] hit = pickShapeAt(tc, 0);
+  pgCheck("a press on the top lid finds the template", hit[0] == 0, str(hit[0]));
+  pgCheck("and the top lid in it", partUnderPointer(s, 0, false, tc) == TP_TOP_LID,
+          str(partUnderPointer(s, 0, false, tc)));
+  PVector sc = new PVector(20 + (strip0[0] + strip0[2] / 2) / MM_current, 30 + (strip0[1] + strip0[3] / 2) / MM_current);
+  pgCheck("a press on the strip finds the strip", partUnderPointer(s, 0, false, sc) == TP_STRIP, "");
+
+  // Moving the bottom lid moves only it
+  tpMovePart(TP_BOT_LID, 0, 40);
+  pgCacheParts(s);
+  float[] bot1 = tpPartRect(s, TP_BOT_LID), top1 = tpPartRect(s, TP_TOP_LID);
+  pgCheck("the bottom lid moves", abs(bot1[1] - bot0[1] - 40 * MM_current) < 0.01, str((bot1[1] - bot0[1]) / MM_current));
+  pgCheck("the top lid stays", abs(top1[1] - top0[1]) < 0.01 && abs(top1[0] - top0[0]) < 0.01, "");
+  pgCheck("the shape record keeps the move", abs(s.uiBotLidOffsetY - 40) < 0.01, str(s.uiBotLidOffsetY));
+
+  // A lid dragged far out still counts as part of the template
+  tpMovePart(TP_TOP_LID, 150, 0);
+  pgCacheParts(s);
+  pgCheck("the template box grows with a lid dragged away", s.cachedBBox.x > w0 + 100 * MM_current,
+          str(s.cachedBBox.x / MM_current));
+
+  // Moving the strip moves only the strip: the lids keep their place on the page
+  float[] topBefore = tpPartRect(s, TP_TOP_LID);
+  PVector rpBefore = s.repPositions[0].copy();
+  tpMovePart(TP_STRIP, 10, -5);
+  pgCacheParts(s);
+  float[] topAfter = tpPartRect(s, TP_TOP_LID);
+  pgCheck("the strip's copy moves", s.repPositions[0].dist(PVector.add(rpBefore, new PVector(10, -5))) < 0.01,
+          s.repPositions[0].toString());
+  float pageBefore = rpBefore.x * MM_current + topBefore[0];
+  float pageAfter = s.repPositions[0].x * MM_current + topAfter[0];
+  pgCheck("the lids stay put on the page when the strip moves", abs(pageAfter - pageBefore) < 0.01,
+          str((pageAfter - pageBefore) / MM_current));
+
+  // Hollow: the inner wall and the strip each move without taking the lids along
+  hollowMode = true;
+  uiInnerWallOffsetX = uiInnerWallOffsetY = 0;
+  saveGlobalsTo(s);
+  pgCacheParts(s);
+  float[] in0 = tpPartRect(s, TP_INNER), hb0 = tpPartRect(s, TP_BOT_LID), ht0 = tpPartRect(s, TP_TOP_LID);
+  pgCheck("a hollow shape has an inner wall", in0 != null, "");
+  pgCheck("the lids start below the inner wall", hb0[1] > in0[1] + cylinderH_px, "");
+  for (float dy : new float[]{ 60, -90 }) {
+    tpMovePart(TP_INNER, 15, dy);
+    pgCacheParts(s);
+    float[] in1 = tpPartRect(s, TP_INNER), hb1 = tpPartRect(s, TP_BOT_LID), ht1 = tpPartRect(s, TP_TOP_LID);
+    pgCheck("the inner wall moves", abs(in1[1] - in0[1] - dy * MM_current) < 0.01, str((in1[1] - in0[1]) / MM_current));
+    pgCheck("the lids stay when the inner wall moves " + dy + " mm",
+            abs(hb1[1] - hb0[1]) < 0.01 && abs(ht1[1] - ht0[1]) < 0.01 && abs(hb1[0] - hb0[0]) < 0.01,
+            str((hb1[1] - hb0[1]) / MM_current));
+    in0 = in1; hb0 = hb1; ht0 = ht1;
+  }
+  float hpBefore = s.repPositions[0].y * MM_current + hb0[1];
+  float ipBefore = s.repPositions[0].y * MM_current + in0[1];
+  tpMovePart(TP_STRIP, 0, 25);
+  pgCacheParts(s);
+  pgCheck("the lids stay when a hollow shape's strip moves",
+          abs(s.repPositions[0].y * MM_current + tpPartRect(s, TP_BOT_LID)[1] - hpBefore) < 0.01,
+          str((s.repPositions[0].y * MM_current + tpPartRect(s, TP_BOT_LID)[1] - hpBefore) / MM_current));
+  pgCheck("and so does the inner wall",
+          abs(s.repPositions[0].y * MM_current + tpPartRect(s, TP_INNER)[1] - ipBefore) < 0.01, "");
+  hollowMode = false;
+  uiInnerWallOffsetX = uiInnerWallOffsetY = 0;
+  saveGlobalsTo(s);
+  setParams(false);
+
+  // With several copies the strip moves the copy, as the copies share one arrangement
+  s.nRep = 2;
+  s.repPositions = new PVector[]{ new PVector(20, 30), new PVector(120, 30) };
+  pgCacheParts(s);
+  pgCheck("with two copies the strip drags the whole copy", partUnderPointer(s, 0, false,
+          new PVector(20 + (strip0[0] + strip0[2] / 2) / MM_current, 30 + (strip0[1] + strip0[3] / 2) / MM_current)) == TP_NONE, "");
+  s.nRep = 1;
+  s.repPositions = new PVector[]{ new PVector(0, 0) };
+  loadGlobalsFrom(s);
+  uiLidOffsetX = uiLidOffsetY = 0;
+  uiBotLidOffsetX = uiBotLidOffsetY = uiTopLidOffsetX = uiTopLidOffsetY = 0;
+  saveGlobalsTo(s);
+}
+
+void pgCacheParts(ShapeSpec s) {
+  loadGlobalsFrom(s);
+  setParams(false);
+  s.cachedBBox = getTemplateBBox();
+  s.cachedBBoxTop = _bboxTopTemp;
+  s.cachedLidTop = _bboxLidTopTemp;
+  s.cachedLidW = _bboxLidWTemp;
+  s.cachedLidH = _bboxLidHTemp;
+  s.cachedLidBox = _bboxLidBoxTemp;
+  s.cachedStripBox = _bboxStripBoxTemp;
+  s.cachedParts = _bboxPartsTemp;
 }

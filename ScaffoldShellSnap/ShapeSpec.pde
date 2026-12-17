@@ -35,10 +35,13 @@ class ShapeSpec {
   float uiSplitHalf2OffsetX, uiSplitHalf2OffsetY, uiSplitHalf2Rotation;
   boolean textureBleed;
   boolean hollowMode;
+  boolean printBotLid, printTopLid;  // false = that lid is left off the template
   float wallThickness;
   boolean enableInnerShape;
   int nSidesInner;
-  float innerShapeScale, innerShapeRotation;
+  float innerShapeRotation;
+  boolean innerSizeByDiameter;   // hollow: size set by innerDiameterMM, not wallThickness
+  float innerDiameterMM;
 
   // --- Cuboid Mode ---
   boolean cuboidMode;
@@ -76,9 +79,15 @@ class ShapeSpec {
   // --- Placement ---
   int nRep;
   PVector[] repPositions; // mm, relative to patX/patY; null = use auto-grid
+  float patRotation;      // degrees, turns every copy of this shape about its own origin
   // Page of each copy, parallel to repPositions. Deliberately absent from
   // saveGlobalsTo/loadGlobalsFrom: nothing at draw time needs it as a global. See Pages.pde.
   int[] repPages;
+  // Lids printed apart from their strip (Pages.pde). repLidPages[i] = the page copy i's lids
+  // sit on, -1 = with the strip. repLidPositions[i] = top-left of that lid group, mm.
+  // Both null until a copy first sends its lids away.
+  int[] repLidPages;
+  PVector[] repLidPositions;
 
   // --- Strip rotation cache (StripRotation.pde) ---
   // Derived from stripImgSrc + stripRotation, and rebuilt only when one of those changes.
@@ -99,6 +108,11 @@ class ShapeSpec {
   // --- Draw-time bbox cache (updated each draw pass) ---
   PVector cachedBBox;
   float cachedBBoxTop;  // actual Y top of the strip AABB (≤ -tabDepth; used for highlight rect)
+  float cachedLidTop;   // px: top of the lid group in the copy frame (see getTemplateBBox)
+  float cachedLidW, cachedLidH;  // px: size of the lid group, gap included
+  float[] cachedLidBox;    // px { left, top, w, h }: the lids where they actually are
+  float[] cachedStripBox;  // px: the same for everything that is not a lid
+  ArrayList<float[]> cachedParts;  // templatePartRects() rows (TemplateParts.pde)
 
   // Constructor: safe defaults matching the sketch's initial state.
   // Call saveGlobalsTo(this) immediately after to capture current globals.
@@ -133,10 +147,13 @@ class ShapeSpec {
     uiSplitHalf2OffsetX = 0; uiSplitHalf2OffsetY = 0; uiSplitHalf2Rotation = 0;
     textureBleed      = false;
     hollowMode        = false;
+    printBotLid       = true;
+    printTopLid       = true;
     wallThickness     = 5.0;
     enableInnerShape  = false;
     nSidesInner       = 4;
-    innerShapeScale   = 0.5;
+    innerSizeByDiameter = false;
+    innerDiameterMM   = 20;
     innerShapeRotation = 0;
 
     cuboidMode        = false;
@@ -170,6 +187,7 @@ class ShapeSpec {
 
     nRep             = 1;
     repPositions     = null;
+    patRotation      = 0;
     repPages         = new int[1];
     _stripRotOut     = null;
     _stripRotApplied = -1;
@@ -240,10 +258,13 @@ void saveGlobalsTo(ShapeSpec s) {
   s.uiSplitHalf2Rotation = uiSplitHalf2Rotation;
   s.textureBleed     = textureBleed;
   s.hollowMode       = hollowMode;
+  s.printBotLid      = printBotLid;
+  s.printTopLid      = printTopLid;
   s.wallThickness    = wallThickness;
   s.enableInnerShape = enableInnerShape;
   s.nSidesInner      = nSidesInner;
-  s.innerShapeScale  = innerShapeScale;
+  s.innerSizeByDiameter = innerSizeByDiameter;
+  s.innerDiameterMM  = innerDiameterMM;
   s.innerShapeRotation = innerShapeRotation;
 
   // Cuboid mode
@@ -288,6 +309,7 @@ void saveGlobalsTo(ShapeSpec s) {
   // Placement
   s.nRep         = nRep;
   s.repPositions = repPositions;
+  s.patRotation  = patRotation;
 }
 
 // ---------------------------------------------------------------------------
@@ -341,10 +363,13 @@ void loadGlobalsFrom(ShapeSpec s) {
   uiSplitHalf2Rotation = s.uiSplitHalf2Rotation;
   textureBleed     = s.textureBleed;
   hollowMode       = s.hollowMode;
+  printBotLid      = s.printBotLid;
+  printTopLid      = s.printTopLid;
   wallThickness    = s.wallThickness;
   enableInnerShape = s.enableInnerShape;
   nSidesInner      = s.nSidesInner;
-  innerShapeScale  = s.innerShapeScale;
+  innerSizeByDiameter = s.innerSizeByDiameter;
+  innerDiameterMM  = s.innerDiameterMM;
   innerShapeRotation = s.innerShapeRotation;
 
   // Cuboid mode
@@ -394,6 +419,7 @@ void loadGlobalsFrom(ShapeSpec s) {
   // Placement
   nRep         = s.nRep;
   repPositions = s.repPositions;
+  patRotation  = s.patRotation;
 
   // Whose globals these now are; see WrapChain.pde
   _loadedShapeIdx = (shapes == null) ? -1 : shapes.indexOf(s);
@@ -413,13 +439,12 @@ ShapeSpec shapeFromCurrentGlobals() {
 // Caller must have called loadGlobalsFrom(s) + setParams(false) first.
 // ---------------------------------------------------------------------------
 void initRepPositionsForShape(ShapeSpec s) {
-  PVector bbox = (s.cachedBBox != null) ? s.cachedBBox : getTemplateBBox();
+  boolean cached = s.cachedBBox != null;
+  PVector bbox = cached ? s.cachedBBox : getTemplateBBox();
+  float top = cached ? s.cachedBBoxTop : _bboxTopTemp;
   s.repPositions = new PVector[s.nRep];
   for (int i = 0; i < s.nRep; i++) {
-    s.repPositions[i] = new PVector(
-      ((i % 2) * bbox.x) / MM_current,
-      ((i / 2) * bbox.y) / MM_current
-    );
+    s.repPositions[i] = gridOffset(s.patRotation, bbox, top, i).div(MM_current);
   }
   s.repPages = resizedRepPages(s.repPages, s.nRep);
 }
@@ -462,6 +487,11 @@ void addShape() {
   for (int si = 0; si < shapes.size(); si++) {
     ShapeSpec ex = shapes.get(si);
     float shapeH = (ex.cachedBBox != null) ? (ex.cachedBBox.y / MM) : 100;
+    if (ex.cachedBBox != null && ex.patRotation != 0) {   // how far it reaches once turned
+      float[] r = tpRotatedBox(ex.cachedBBox.z, ex.cachedBBoxTop, ex.cachedBBox.x, ex.cachedBBox.y,
+                               ex.patRotation, 0, 0);
+      shapeH = (r[1] + r[3]) / MM;
+    }
     float maxRepY = 0;
     boolean onPage = false;
     if (ex.repPositions != null) {
@@ -474,6 +504,7 @@ void addShape() {
     if (onPage) newYmm = max(newYmm, maxRepY + shapeH + 5);
   }
   ns.nRep = 1;
+  ns.patRotation = 0;   // placement, like the position: not taken over from the selected shape
   ns.repPositions = new PVector[] { new PVector(0, newYmm) };
   ns.repPages = new int[] { currentPage };
 

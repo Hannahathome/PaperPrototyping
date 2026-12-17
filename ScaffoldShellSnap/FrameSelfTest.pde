@@ -596,6 +596,11 @@ void frameTestDimensionRecord() {
   ShapeSpec hollow = ftFramedShape(180, 30);
   hollow.hollowMode = true;
   hollow.wallThickness = 3.5;
+  hollow.innerSizeByDiameter = true;
+  hollow.innerDiameterMM = 22.25;
+  hollow.enableInnerShape = true;
+  hollow.nSidesInner = 5;
+  hollow.innerShapeRotation = 12;
   hollow.frame.enabled = false;
 
   ShapeSpec box = ftFramedShape(160, 40);
@@ -632,6 +637,10 @@ void frameTestDimensionRecord() {
 
   ftCheck("no scaffold stays no scaffold", !back.get(1).frame.enabled, "");
   ftCheck("hollow comes back", back.get(2).hollowMode && back.get(2).wallThickness == 3.5, "");
+  ftCheck("with its inner diameter and inner shape", back.get(2).innerSizeByDiameter
+          && back.get(2).innerDiameterMM == 22.25 && back.get(2).enableInnerShape
+          && back.get(2).nSidesInner == 5 && back.get(2).innerShapeRotation == 12, "");
+  ftCheck("which a plain shape does not get", !back.get(1).innerSizeByDiameter && !back.get(1).enableInnerShape, "");
   ftCheck("cuboid is recorded", arr.getJSONObject(3).hasKey("cuboid_mm"), "");
   ftCheck("and flagged as not rebuilt", jsonApproximatedCount(arr) == 1, "");
 

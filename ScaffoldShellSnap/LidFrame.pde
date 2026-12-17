@@ -20,9 +20,12 @@
 //   (apothem*sin(aI), -apothem*cos(aI)) = (0.5, 0), 3D gives (1,0.5)-(0.5,0.5) = (0.5, 0).
 //   So u -> x and v -> z is an exact match for the TOP face, with no phase constant.
 //
-// The BOTTOM face is mirrored (v -> -z). That is not a fudge: a bottom lid is flipped over
-// when it is folded onto the form, so the printed piece presents its mirror image to the
-// outside world. (Slit rings are mirrored on every face, for a different reason: the child's
+// The BOTTOM face is mirrored (u -> -x, v -> z). That is not a fudge: a bottom lid is flipped
+// over when it is folded onto the form, so the printed piece presents its mirror image to the
+// outside world. It has to turn over SIDEWAYS, as the lid artwork in the 3D view does
+// (drawTexturedLid): its edge 0 belongs on wall 0, at -z. Turning it over front to back
+// (v -> -z) looks the same for an even-sided solid lid, but puts a triangle's corners where its
+// edges are, and an odd-sided hole half a turn out. (Slit rings are mirrored on every face, for a different reason: the child's
 // lid meets the face printed side to printed side -- see childLidToFaceMM in Connection.pde.)
 //
 // CUBOIDS fit the same frame. drawRectangularLid() puts edge 0 (a length) along the top and
@@ -30,8 +33,9 @@
 // the rectangle the same way -- so a cuboid's lid is a regular square with two edge lengths,
 // and only the centroid and the outline need to know (see LidRim below).
 //
-// Scope: uniform regular polygons and cuboids. perEdgeMode / hollowMode lids are rejected by
-// lidFrameAvailable() rather than silently mis-placed.
+// Scope: uniform regular polygons, hollow or not, and cuboids. Per-edge shapes and hollow
+// cuboids are rejected by lidFrameAvailable() rather than silently mis-placed. A hollow shape's
+// lid is a ring; this frame describes its outer rim, and HollowJoint.pde the hole.
 
 // ---------------------------------------------------------------------------
 // Availability
@@ -39,15 +43,14 @@
 
 // True when the CURRENT globals describe a lid this frame can address.
 boolean lidFrameAvailable() {
-  if (hollowMode) return false;
-  if (cuboidMode) return nSides == 4;
+  if (cuboidMode) return nSides == 4 && !hollowMode;
   return !perEdgeMode && nSides >= 3;
 }
 
 // Same test against a ShapeSpec, for callers that have not loaded its globals.
 boolean lidFrameAvailable(ShapeSpec s) {
-  if (s == null || s.hollowMode) return false;
-  if (s.cuboidMode) return s.nSides == 4;
+  if (s == null) return false;
+  if (s.cuboidMode) return s.nSides == 4 && !s.hollowMode;
   return !s.perEdgeMode && s.nSides >= 3;
 }
 
@@ -162,14 +165,14 @@ PVector lidLocalToPiecePx(PVector localMM, boolean isTop) {
 }
 
 // LF mm -> a point on that face, in the shape's own local 3D frame (px).
-// P3D is y-down, so the top face sits at -halfH. See the header for why v maps straight
-// to z on the top face and to -z on the (flipped) bottom face.
+// P3D is y-down, so the top face sits at -halfH. See the header for why u maps straight
+// to x on the top face and to -x on the (flipped) bottom face.
 PVector lidLocalTo3D(PVector localMM, boolean isTop) {
   float halfH = cylinderVertH_px / 2.0;
   float u = localMM.x * MM_current;
   float v = localMM.y * MM_current;
   if (isTop) return new PVector(u, -halfH,  v);
-  else       return new PVector(u,  halfH, -v);
+  else       return new PVector(-u, halfH,  v);
 }
 
 // The lid polygon's own vertices, in LF mm. Vertex angles match getPolygonLidDimensions().

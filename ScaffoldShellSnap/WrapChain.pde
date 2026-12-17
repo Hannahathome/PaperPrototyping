@@ -70,8 +70,8 @@ class WrapChain {
 boolean wrapShapeEligible(int idx) {
   if (shapes == null || idx < 0 || idx >= shapes.size()) return false;
   ShapeSpec s = shapes.get(idx);
-  // lidFrameAvailable() also admits cuboids, which wrapFrameAvailable() does not.
-  return s.sideTextureMode == TEX_WRAP_FULL && lidFrameAvailable(s) && !s.cuboidMode && !kreslingMode;
+  // lidFrameAvailable() also admits cuboids and hollow shapes, which wrapFrameAvailable() does not.
+  return s.sideTextureMode == TEX_WRAP_FULL && lidFrameAvailable(s) && !s.cuboidMode && !s.hollowMode && !kreslingMode;
 }
 
 // The parent vertex that the child's vertex 0 lands on, as a real number of panels. A whole
@@ -81,14 +81,14 @@ boolean wrapShapeEligible(int idx) {
 // the way drawShapeTree() and applyFaceTransform3D() apply it, child outwards:
 //   rotateX(PI) when flipped    phi -> -phi
 //   rotateY(spin)               phi -> phi - spin
-//   mounting on a bottom lid    phi -> -phi
+//   mounting on a bottom lid    phi -> PI - phi
 float wrapJointVertexStep(Connection c) {
   int n = childMateSides(c);
   float step = TWO_PI / n;
   float phi0 = -HALF_PI - step / 2.0;
   float a = c.childFlipped ? -phi0 : phi0;
   a -= radians(c.spinDeg);
-  if (!c.onTopLid()) a = -a;
+  if (!c.onTopLid()) a = PI - a;
   return (a - phi0) / step;
 }
 
@@ -352,16 +352,17 @@ String wrapStackProblem(int idx) {
 // ---------------------------------------------------------------------------
 
 // The spin keys' step. A wrapped joint moves a panel at a time: 5 degrees would leave the
-// rims apart, and on a pentagon it could never land on one again.
+// rims apart, and on a pentagon it could never land on one again. So does a hollow shape on a
+// matching rim, whose hole turns with it (HollowJoint.pde).
 float connectionSpinStepDeg(Connection c) {
-  if (c.continueWrap && wrapJointMatches(c)) return 360.0 / childMateSides(c);
+  if ((c.continueWrap && wrapJointMatches(c)) || hollowOnMatchingRim(c)) return 360.0 / childMateSides(c);
   return 5;
 }
 
 // Moves a wrapped joint's spin to the nearest position where the corners meet.
 // wrapJointVertexStep() falls as spin rises on a top lid and rises with it on a bottom lid.
 void wrapSnapJointSpin(Connection c) {
-  if (!c.continueWrap || !wrapJointMatches(c)) return;
+  if (!(c.continueWrap && wrapJointMatches(c)) && !hollowOnMatchingRim(c)) return;
   float step = wrapJointVertexStep(c);
   float off = (step - round(step)) * 360.0 / childMateSides(c);
   c.spinDeg += c.onTopLid() ? off : -off;

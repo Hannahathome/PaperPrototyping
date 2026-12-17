@@ -83,7 +83,18 @@ JSONObject shapeRecord(FrameExportEntry e) {
   jsonPutExact(o, "tab_depth_mm", s.tabDepth);
   jsonPutExact(o, "flap_depth_mm", s.flapDepth);
 
-  if (s.hollowMode) jsonPutExact(o, "wall_thickness_mm", s.wallThickness);
+  if (s.hollowMode) {
+    jsonPutExact(o, "wall_thickness_mm", s.wallThickness);
+    // Only written when used: the inner diameter then sets the size, not the wall thickness
+    if (s.innerSizeByDiameter) jsonPutExact(o, "inner_diameter_mm", s.innerDiameterMM);
+    if (s.enableInnerShape) {
+      o.setInt("inner_sides", s.nSidesInner);
+      jsonPutExact(o, "inner_rotation_deg", s.innerShapeRotation);
+    }
+  }
+  // Only written when a lid is left off, so older files and readers see nothing new
+  if (!s.printBotLid) o.setBoolean("bottom_lid", false);
+  if (!s.printTopLid) o.setBoolean("top_lid", false);
   if (s.cuboidMode) {
     JSONObject c = new JSONObject();
     jsonPutExact(c, "top_length", s.uiCubTopLen);
@@ -172,7 +183,7 @@ JSONObject snapRecord(SnapSpec sp) {
 final String[] RECORD_KEY_ORDER = {
   "name", "label", "type", "sides", "copies",
   "height", "diameter", "top_perimeter_mm", "bottom_perimeter_mm", "top_side_mm", "bottom_side_mm",
-  "wall_thickness_mm", "cuboid_mm", "top_length", "top_width", "bottom_length", "bottom_width",
+  "wall_thickness_mm", "inner_diameter_mm", "inner_sides", "inner_rotation_deg", "cuboid_mm", "top_length", "top_width", "bottom_length", "bottom_width",
   "edges_mm", "top", "bottom", "tab_depth_mm", "flap_depth_mm", "marker_id", "markers", "color",
   "scaffold", "export", "strut_radius_mm", "clearance_mm", "wall_flap_length_mm", "dual_struts",
   "strut_spacing_mm", "frame_top_radius_mm", "frame_bottom_radius_mm",

@@ -7460,10 +7460,11 @@ PVector pointerOnMarkerLid(boolean isTop) {
   int rep = moveTargetRep();
   if (rep < 0 || s.cachedBBox == null) return null;
   PVector mMM = screenToPatternMM(mouseX, mouseY);
-  PVector copy = repOffset(s, rep, s.cachedBBox);
+  PVector copy = lidsCopyOffset(s, rep);   // the lids may sit apart (Pages.pde)
   float[] f = lidMarkerFrame(isTop);
-  float wx = mMM.x * MM_current - copy.x - f[0];
-  float wy = mMM.y * MM_current - copy.y - f[1];
+  PVector p = toCopyMM(s, copy, mMM);
+  float wx = p.x * MM_current - f[0];
+  float wy = p.y * MM_current - f[1];
   float a = -radians(f[6]);
   float lx = wx * cos(a) - wy * sin(a) + f[2] - f[4];
   float ly = wx * sin(a) + wy * cos(a) + f[3] - f[5];
