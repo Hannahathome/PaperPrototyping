@@ -181,16 +181,17 @@ void drawPerPanelTexturesPerEdge(PGraphics pg) {
 
         pg.beginShape(TRIANGLES);
         pg.texture(img);
-        pg.vertex(xTL, yTL, 0, img.height);
-        pg.vertex(xTR, yTR, img.width, img.height);
-        pg.vertex(xBL, yBL, 0, 0);
-        pg.vertex(xTR, yTR, img.width, img.height);
-        pg.vertex(xBR, yBR, img.width, 0);
-        pg.vertex(xBL, yBL, 0, 0);
+        // Half turn: the image's top on the top rim (SIDE_TEXTURE_HALF_TURN)
+        pg.vertex(xTL, yTL, img.width, 0);
+        pg.vertex(xTR, yTR, 0, 0);
+        pg.vertex(xBL, yBL, img.width, img.height);
+        pg.vertex(xTR, yTR, 0, 0);
+        pg.vertex(xBR, yBR, 0, img.height);
+        pg.vertex(xBL, yBL, img.width, img.height);
         pg.endShape();
         // Bleed past the cut edges only: the strip's ends, and its top and bottom.
         drawPanelBleed(pg, img, null, xBL, yBL, xBR, yBR, xTL, yTL, xTR, yTR,
-                       0, img.width, 0, img.height,
+                       img.width, 0, img.height, 0,
                        e == 0, e == n - 1, i == 0, i == m - 1);
       }
     }
@@ -240,16 +241,17 @@ void drawPerPanelTexturesUniform(PGraphics pg) {
 
         pg.beginShape(TRIANGLES);
         pg.texture(img);
-        pg.vertex(xTL, yTL, 0, img.height);
-        pg.vertex(xTR, yTR, img.width, img.height);
-        pg.vertex(xBL, yBL, 0, 0);
-        pg.vertex(xTR, yTR, img.width, img.height);
-        pg.vertex(xBR, yBR, img.width, 0);
-        pg.vertex(xBL, yBL, 0, 0);
+        // Half turn: the image's top on the top rim (SIDE_TEXTURE_HALF_TURN)
+        pg.vertex(xTL, yTL, img.width, 0);
+        pg.vertex(xTR, yTR, 0, 0);
+        pg.vertex(xBL, yBL, img.width, img.height);
+        pg.vertex(xTR, yTR, 0, 0);
+        pg.vertex(xBR, yBR, 0, img.height);
+        pg.vertex(xBL, yBL, img.width, img.height);
         pg.endShape();
         // Bleed past the cut edges only: the strip's ends, and its top and bottom.
         drawPanelBleed(pg, img, null, xBL, yBL, xBR, yBR, xTL, yTL, xTR, yTR,
-                       0, img.width, 0, img.height,
+                       img.width, 0, img.height, 0,
                        e == 0, e == n - 1, i == 0, i == m - 1);
       }
     }
@@ -296,16 +298,17 @@ void drawPerPanelTexturesPerEdge_Range(PGraphics pg, int panelStart, int panelEn
         pg.textureMode(IMAGE); pg.textureWrap(CLAMP);
         pg.hint(ENABLE_TEXTURE_MIPMAPS); pg.noStroke();
         pg.beginShape(TRIANGLES); pg.texture(img);
-        pg.vertex(xTL, yTL, 0, img.height);
-        pg.vertex(xTR, yTR, img.width, img.height);
-        pg.vertex(xBL, yBL, 0, 0);
-        pg.vertex(xTR, yTR, img.width, img.height);
-        pg.vertex(xBR, yBR, img.width, 0);
-        pg.vertex(xBL, yBL, 0, 0);
+        // Half turn: the image's top on the top rim (SIDE_TEXTURE_HALF_TURN)
+        pg.vertex(xTL, yTL, img.width, 0);
+        pg.vertex(xTR, yTR, 0, 0);
+        pg.vertex(xBL, yBL, img.width, img.height);
+        pg.vertex(xTR, yTR, 0, 0);
+        pg.vertex(xBR, yBR, 0, img.height);
+        pg.vertex(xBL, yBL, img.width, img.height);
         pg.endShape();
         // Bleed past the cut edges only: the strip's ends, and its top and bottom.
         drawPanelBleed(pg, img, null, xBL, yBL, xBR, yBR, xTL, yTL, xTR, yTR,
-                       0, img.width, 0, img.height,
+                       img.width, 0, img.height, 0,
                        e == panelStart, e == min(panelEnd, n) - 1, i == 0, i == m - 1);
       }
     }
@@ -352,16 +355,17 @@ void drawPerPanelTexturesUniform_Range(PGraphics pg, int panelStart, int panelEn
         pg.textureMode(IMAGE); pg.textureWrap(CLAMP);
         pg.hint(ENABLE_TEXTURE_MIPMAPS); pg.noStroke();
         pg.beginShape(TRIANGLES); pg.texture(img);
-        pg.vertex(xTL, yTL, 0, img.height);
-        pg.vertex(xTR, yTR, img.width, img.height);
-        pg.vertex(xBL, yBL, 0, 0);
-        pg.vertex(xTR, yTR, img.width, img.height);
-        pg.vertex(xBR, yBR, img.width, 0);
-        pg.vertex(xBL, yBL, 0, 0);
+        // Half turn: the image's top on the top rim (SIDE_TEXTURE_HALF_TURN)
+        pg.vertex(xTL, yTL, img.width, 0);
+        pg.vertex(xTR, yTR, 0, 0);
+        pg.vertex(xBL, yBL, img.width, img.height);
+        pg.vertex(xTR, yTR, 0, 0);
+        pg.vertex(xBR, yBR, 0, img.height);
+        pg.vertex(xBL, yBL, img.width, img.height);
         pg.endShape();
         // Bleed past the cut edges only: the strip's ends, and its top and bottom.
         drawPanelBleed(pg, img, null, xBL, yBL, xBR, yBR, xTL, yTL, xTR, yTR,
-                       0, img.width, 0, img.height,
+                       img.width, 0, img.height, 0,
                        e == panelStart, e == min(panelEnd, n) - 1, i == 0, i == m - 1);
       }
     }
@@ -516,6 +520,9 @@ void drawTexturesForPrinting(PGraphics pg) {
       }
     }
   }
+
+  // The inner wall of a hollow shape has textures of its own (InnerTexture.pde)
+  if (partStrip()) drawInnerWallArt(pg, false, true);
 
   pg.popMatrix();
 }
@@ -931,7 +938,7 @@ float getStripHeight() {
 
 // Bottom of the hollow inner wall's panels, in the strip frame (px), or 0 when there is none.
 // Mirrors where drawTrapezoidsHollow() / drawTrapezoidsPerEdgeHollow() put it. A split strip
-// draws no inner wall. The inner wall is taken as tall as the outer one: same height, and a
+// has its inner halves beside the outer ones, not below (InnerWall.pde), so they add nothing. The inner wall is taken as tall as the outer one: same height, and a
 // similar curve since it is the same shape inset.
 // This is the inner wall's DEFAULT place, without uiInnerWallOffset: the lids and base plate
 // are placed from here, and moving the inner wall must not take them along.

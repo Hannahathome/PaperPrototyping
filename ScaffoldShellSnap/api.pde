@@ -104,9 +104,11 @@ void drawRightSlantFlap(PVector p2, PVector p3, float flapDepth, float inset, fl
 
 
 void drawBottomTabContour(PVector p, PVector d, float tabDepth, float tabInset, float arrowheadFlare, float neckDepth) {
-  // Bottom tabs sit on the right half of the edge, or the left half on the inner wall
-  float tabL = innerWallTabsOffset ? p.x : p.x + tabInset*2;
-  float tabR = innerWallTabsOffset ? p.x + d.x - tabInset*2 : p.x + d.x;
+  // Bottom tabs sit on the right half of the edge, on the inner wall too: folded, the inner
+  // wall faces the other way, so its tabs land on the half the outer wall's leave free and
+  // the donut lid's hole tabs fit between them.
+  float tabL = p.x + tabInset*2;
+  float tabR = p.x + d.x;
 
   drawDashedLine(tabR, p.y + d.y, tabL, p.y + d.y, dash_px, gap_px);
 
@@ -123,9 +125,9 @@ void drawBottomTabContour(PVector p, PVector d, float tabDepth, float tabInset, 
 }
 
 void drawTopTabContour(PVector p, PVector d, float tabDepth, float tabInset, float arrowheadFlare, float neckDepth) {
-  // Top tabs sit on the left half of the edge, or the right half on the inner wall
-  float tabL = innerWallTabsOffset ? p.x + tabInset*2 : p.x;
-  float tabR = innerWallTabsOffset ? p.x + d.x : p.x + d.x - tabInset*2;
+  // Top tabs sit on the left half of the edge, on the inner wall too (see above)
+  float tabL = p.x;
+  float tabR = p.x + d.x - tabInset*2;
 
   drawDashedLine(tabL, p.y, tabR, p.y, dash_px, gap_px);
 
@@ -281,10 +283,11 @@ void drawPolygonLid(int numSides, float sideLength, float neckDepth, float tabIn
     beginShape();
     vertex(-sideLength/2., 0);
     vertex(-sideLength/2 + tabInset*2, 0);
-    vertex(-sideLength/2 + tabInset*2, -neckDepth);
-    vertex(-sideLength/2 + tabInset*2 + arrowheadFlare, -tabDepth_px);
-    vertex(sideLength/2  - arrowheadFlare, -tabDepth_px);
-    vertex(sideLength/2, -neckDepth);
+    float lt = sideTabPx(sideLength, cylinderH_px), ln = neckForTab(lt, neckDepth);
+    vertex(-sideLength/2 + tabInset*2, -ln);
+    vertex(-sideLength/2 + tabInset*2 + arrowheadFlare, -lt);
+    vertex(sideLength/2  - arrowheadFlare, -lt);
+    vertex(sideLength/2, -ln);
     vertex(sideLength/2, 0);
     vertex(sideLength/2., 0);
     endShape();
@@ -452,11 +455,23 @@ PVector getTrapezoidsDimensions(float startX, float startY, float topLen, float 
 // HOLLOW MODE: Lid Drawing Wrappers
 //----------------------------------------------------------------------
 
+// The closed end of a hollow shape is a whole lid. Labelled like the donut lid beside it, so it
+// does not look as if the hole was forgotten. The inner wall's tabs are glued onto its inside.
+void closedLidLabel(float x) {
+  pushStyle();
+  fill(0);
+  textSize(12);
+  textAlign(CENTER, BOTTOM);
+  text("CLOSED LID (BOTTOM)", x, -10);
+  popStyle();
+}
+
 // Draw polygon lid with hollow mode support (uniform polygons)
 void drawPolygonLidHollow(int numSides, float sideLength, float neckDepth, 
                           float tabInset, float arrowheadFlare, boolean isTop) {
-  if (!hollowMode) {
-    // Normal single lid
+  if (!lidIsRing(isTop)) {
+    // Normal single lid, also the closed end of a hollow shape
+    if (hollowMode) closedLidLabel(getPolygonLidDimensions(numSides, sideLength, tabDepth_px).x / 2);
     drawPolygonLid(numSides, sideLength, neckDepth, tabInset, arrowheadFlare);
     return;
   }
@@ -510,10 +525,11 @@ void drawPolygonLidHollow(int numSides, float sideLength, float neckDepth,
     beginShape();
     vertex(-sideLength/2., 0);  // Edge start
     vertex(-sideLength/2 + tabInset*2, 0);  // Tab base start
-    vertex(-sideLength/2 + tabInset*2, -neckDepth);  // Neck depth
-    vertex(-sideLength/2 + tabInset*2 + arrowheadFlare, -tabDepth_px);  // Arrow flare
-    vertex(sideLength/2  - arrowheadFlare, -tabDepth_px);  // Arrow flare (other side)
-    vertex(sideLength/2, -neckDepth);  // Neck depth (other side)
+    float lt = sideTabPx(sideLength, cylinderH_px), ln = neckForTab(lt, neckDepth);   // this side's tab
+    vertex(-sideLength/2 + tabInset*2, -ln);  // Neck depth
+    vertex(-sideLength/2 + tabInset*2 + arrowheadFlare, -lt);  // Arrow flare
+    vertex(sideLength/2  - arrowheadFlare, -lt);  // Arrow flare (other side)
+    vertex(sideLength/2, -ln);  // Neck depth (other side)
     vertex(sideLength/2, 0);  // Tab base end
     vertex(sideLength/2., 0);  // Edge end
     endShape();
@@ -603,8 +619,9 @@ void drawPolygonLidHollow(int numSides, float sideLength, float neckDepth,
 // Draw variable polygon lid with hollow mode support (donut-shaped)
 void drawPolygonLidVarHollow(float[] sidePx, float neckDepth, float tabInset, 
                              float arrowFlare, boolean isTop) {
-  if (!hollowMode) {
-    // Normal single lid
+  if (!lidIsRing(isTop)) {
+    // Normal single lid, also the closed end of a hollow shape
+    if (hollowMode) closedLidLabel(getPolygonLidVarDimensions(sidePx, tabDepth_px).x / 2);
     drawPolygonLidVar_Legacy(sidePx, neckDepth, tabInset, arrowFlare);
     return;
   }
@@ -677,12 +694,13 @@ void drawPolygonLidVarHollow(float[] sidePx, float neckDepth, float tabInset,
     PVector edgeEnd = PVector.add(midpoint, PVector.mult(edgeDir, edgeLen/2.0));
     PVector tabBase1 = PVector.add(edgeStart, PVector.mult(edgeDir, localInset * 2.0));
     PVector tabBase2 = edgeEnd.copy();
-    PVector neckPt1 = PVector.add(tabBase1, PVector.mult(perpOut, neckDepth));
-    PVector neckPt2 = PVector.add(tabBase2, PVector.mult(perpOut, neckDepth));
+    float lt = sideTabPx(s, panelWallPx(i)), ln = neckForTab(lt, neckDepth);   // this side's tab
+    PVector neckPt1 = PVector.add(tabBase1, PVector.mult(perpOut, ln));
+    PVector neckPt2 = PVector.add(tabBase2, PVector.mult(perpOut, ln));
     PVector arrowPt1 = PVector.add(tabBase1, PVector.mult(edgeDir, arrowFlare));
-    arrowPt1.add(PVector.mult(perpOut, tabDepth_px));
+    arrowPt1.add(PVector.mult(perpOut, lt));
     PVector arrowPt2 = PVector.add(tabBase2, PVector.mult(edgeDir, -arrowFlare));
-    arrowPt2.add(PVector.mult(perpOut, tabDepth_px));
+    arrowPt2.add(PVector.mult(perpOut, lt));
     
     // Draw dashed line for tab base
     drawDashedLine(tabBase1.x, tabBase1.y, tabBase2.x, tabBase2.y, dash_px, gap_px);
@@ -852,10 +870,11 @@ void drawRectangularLid(float lidWidth, float lidDepth, float neckDepth, float t
     beginShape();
     vertex(-edgeLen / 2.0, 0);
     vertex(-edgeLen / 2.0 + localInset * 2, 0);
-    vertex(-edgeLen / 2.0 + localInset * 2, -neckDepth);
-    vertex(-edgeLen / 2.0 + localInset * 2 + localFlare, -tabDepth_px);
-    vertex(edgeLen / 2.0 - localFlare, -tabDepth_px);
-    vertex(edgeLen / 2.0, -neckDepth);
+    float lt = sideTabPx(edgeLen, panelWallPx(i)), ln = neckForTab(lt, neckDepth);   // this side's tab
+    vertex(-edgeLen / 2.0 + localInset * 2, -ln);
+    vertex(-edgeLen / 2.0 + localInset * 2 + localFlare, -lt);
+    vertex(edgeLen / 2.0 - localFlare, -lt);
+    vertex(edgeLen / 2.0, -ln);
     vertex(edgeLen / 2.0, 0);
     endShape();
     popMatrix();

@@ -278,7 +278,7 @@ boolean connectionFits(Connection c) {
     if (!pointInPoly(host, c.posLocal.x + v.x, c.posLocal.y + v.y)) return false;
   }
   // A hollow shape's lid is a ring: no slit may fall in the hole either.
-  if (c.onLid() && hollowMode) return ringSlitsFit(c);
+  if (c.onLid() && lidIsRing(shapes.get(c.parentShapeIdx), c.onTopLid())) return ringSlitsFit(c);
   return true;
 }
 
@@ -567,9 +567,10 @@ void drawNoCutMarker(Connection c, int connIdx) {
 // Pairing marks: which piece goes on which
 // ---------------------------------------------------------------------------
 //
-// The same coloured symbol is printed at the centre of the host's slit ring and at the
-// centre of the child lid that pushes through it. On the cut sheet the two pieces can be
-// far apart and look alike, so the mark is what says "this one goes here" while you build.
+// The same coloured symbol marks both ends of a joint: printed small on the child's mating
+// tabs and beside the host's slits (PairMarks.pde), and shown on screen in the middle of
+// both. On the cut sheet the two pieces can be far apart and look alike, so the mark is what
+// says "this one goes here" while you build.
 //
 // ARTWORK, NOT GEOMETRY. It prints on the PDF and shows on screen, and is kept out of the
 // SVG cut file — a cutter would happily cut it out.
@@ -692,13 +693,8 @@ void drawChildMateMarks(boolean isTop) {
     PVector at = lidLocalToPiecePx(new PVector(0, 0), isTop);
     pushMatrix();
     translate(at.x, at.y);
-    if (hollowMode) {
-      PVector tab = lidTabCentrePx(isTop, 0);
-      translate(tab.x, tab.y);
-      drawConnectionPairMark(c, lidTabMarkRadiusPx(c, isTop));
-    } else {
-      drawConnectionPairMark(c);
-    }
+    drawCentrePairMark(c);          // on screen only
+    drawChildTabMarks(c, isTop);    // printed: on every mating tab (PairMarks.pde)
     popMatrix();
   }
 }
@@ -740,7 +736,6 @@ void drawConnectionSlits(boolean isTop) {
     // joint is still visible and selectable.
     // A hollow child on a solid lid still needs slits for its inner tabs (HollowJoint.pde).
     boolean noCut = connectionNeedsNoCut(c);
-    if (connectionCutsNothing(c) && bSavePDF) continue;
 
     PVector at = lidLocalToPiecePx(c.posLocal, isTop);
 
@@ -752,9 +747,10 @@ void drawConnectionSlits(boolean isTop) {
       styleConnectionSlits(i, bSavePDF ? true : connectionFits(c));
       drawOneConnectionSlitRing(c);
     }
-    // Names the joint, in the middle of the ring it belongs to. Matters most for a matching
-    // rim, where there are no slits to say which piece pairs with which.
-    drawHostPairMark(c, isTop);
+    // Names the joint: in the middle on screen, and in print beside each slit, or on the
+    // host's tabs for a matching rim (PairMarks.pde).
+    drawCentrePairMark(c);
+    drawHostLidMarks(c, isTop);
     popMatrix();
     popStyle();
   }
@@ -789,7 +785,8 @@ void drawConnectionSlitsOnPanels() {
     rotate(pose.rotRad);
     translate(c.posLocal.x * MM_current, c.posLocal.y * MM_current);
     drawOneConnectionSlitRing(c);
-    drawConnectionPairMark(c);
+    drawCentrePairMark(c);       // on screen only
+    drawHostWallMarks(c);        // printed beside each slit (PairMarks.pde)
     popMatrix();
     popStyle();
   }

@@ -460,6 +460,18 @@ void pagesTestParts() {
   PVector sc = new PVector(20 + (strip0[0] + strip0[2] / 2) / MM_current, 30 + (strip0[1] + strip0[3] / 2) / MM_current);
   pgCheck("a press on the strip finds the strip", partUnderPointer(s, 0, false, sc) == TP_STRIP, "");
 
+  // The drag frame: a press just outside any of the four sides takes the whole template
+  float[] fb = stripPartBox(s, 0);
+  float half = dragFramePx() / 2;
+  float[][] bars = { { fb[0] + fb[2] / 2, fb[1] - half }, { fb[0] + fb[2] / 2, fb[1] + fb[3] + half },
+                     { fb[0] - half, fb[1] + fb[3] / 2 }, { fb[0] + fb[2] + half, fb[1] + fb[3] / 2 } };
+  String[] sides = { "top", "bottom", "left", "right" };
+  for (int i = 0; i < 4; i++) {
+    PVector bp = new PVector(20 + bars[i][0] / MM_current, 30 + bars[i][1] / MM_current);
+    pgCheck("the " + sides[i] + " bar drags the whole template",
+            pickShapeAt(bp, 0)[0] != 0 && pickTemplateAt(bp, 0)[0] == 0 && partUnderPointer(s, 0, false, bp) == TP_NONE, "");
+  }
+
   // Moving the bottom lid moves only it
   tpMovePart(TP_BOT_LID, 0, 40);
   pgCacheParts(s);
@@ -514,6 +526,39 @@ void pagesTestParts() {
           str((s.repPositions[0].y * MM_current + tpPartRect(s, TP_BOT_LID)[1] - hpBefore) / MM_current));
   pgCheck("and so does the inner wall",
           abs(s.repPositions[0].y * MM_current + tpPartRect(s, TP_INNER)[1] - ipBefore) < 0.01, "");
+
+  // Split: both walls come in halves, next to each other, and each half moves alone
+  uiInnerWallOffsetX = uiInnerWallOffsetY = 0;
+  splitStrip = true;
+  saveGlobalsTo(s);
+  pgCacheParts(s);
+  int[] kinds = { TP_HALF1, TP_HALF2, TP_INNER, TP_INNER2, TP_BOT_LID, TP_TOP_LID };
+  boolean all = true;
+  String hits = "";
+  for (int a : kinds) all &= tpPartRect(s, a) != null;
+  pgCheck("a split hollow shape keeps its inner wall, in two halves", all, "");
+  for (int a = 0; all && a < kinds.length; a++) for (int b = a + 1; b < kinds.length; b++) {
+    float[] p = tpPartRect(s, kinds[a]), q = tpPartRect(s, kinds[b]);
+    if (tpIsLid(kinds[a]) && tpIsLid(kinds[b])) continue;   // the lids' own boxes touch
+    if (p[0] < q[0] + q[2] && q[0] < p[0] + p[2] && p[1] < q[1] + q[3] && q[1] < p[1] + p[3])
+      hits += tpName(kinds[a]) + " on " + tpName(kinds[b]) + "; ";
+  }
+  pgCheck("its pieces do not overlap", hits.isEmpty(), hits);
+  for (int moved : new int[]{ TP_INNER, TP_INNER2 }) {
+    float[][] was = new float[kinds.length][];
+    for (int k = 0; k < kinds.length; k++) was[k] = tpPartRect(s, kinds[k]);
+    tpMovePart(moved, 12, 7);
+    pgCacheParts(s);
+    boolean right = true;
+    for (int k = 0; k < kinds.length; k++) {
+      float[] r = tpPartRect(s, kinds[k]);
+      float d = kinds[k] == moved ? MM_current : 0;
+      right &= abs(r[0] - was[k][0] - 12 * d) < 0.01 && abs(r[1] - was[k][1] - 7 * d) < 0.01;
+    }
+    pgCheck("dragging the " + tpName(moved) + " moves nothing else", right, "");
+  }
+  splitStrip = false;
+  uiInnerHalf2OffsetX = uiInnerHalf2OffsetY = 0;
   hollowMode = false;
   uiInnerWallOffsetX = uiInnerWallOffsetY = 0;
   saveGlobalsTo(s);

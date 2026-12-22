@@ -226,6 +226,26 @@ void hollowJointTests(ShapeSpec saved) {
   c.posLocal.set(0, 47);
   htCheck("but not against the ring's edge", !connectionFitsInParentFrame(c), "");
 
+  // Closed at the bottom: that end is a whole lid, the top is still a ring
+  shapes.get(3).hollowClosedBottom = true;
+  c = htJoin(3, 4, false, false);
+  htCheck("closed at the bottom: a small shape fits in the middle of that lid", connectionFitsInParentFrame(c), "");
+  c = htJoin(3, 4, true, false);
+  htCheck("but not in the middle of its open top", !connectionFitsInParentFrame(c), "");
+  shapes.get(3).hollowClosedBottom = false;
+  shapes.get(1).hollowClosedBottom = true;
+  c = htJoin(0, 1, true, false);
+  htCheck("a tube that stands on its closed end cuts no inner slits", outerSlitsMM(c).size() == 6 && innerSlitsMM(c).size() == 0, "");
+  c = htJoin(0, 1, true, true);
+  htCheck("turned over, by its open end, it does", innerSlitsMM(c).size() == 6, "");
+  shapes.add(htTube(6, 25, 25, true, 5));    // 5 an open tube of the same size
+  c = htJoin(5, 1, true, false);
+  htCheck("a closed end on a tube's ring links no holes", !holesLinked(c) && connectionCutsNothing(c), "");
+  shapes.get(1).hollowClosedBottom = false;
+  htCheck("an open one does", holesLinked(c), "");
+  connections.remove(c);
+  shapes.remove(5);
+
   // Slits sit on the child's tab bases: the outer ones on the drawn ring, the inner ones on
   // the hole's edges, each half an edge long.
   shapes.set(1, htTube(5, 30, 24, true, 6));
@@ -326,7 +346,11 @@ void hollowJointTests(ShapeSpec saved) {
   rag.perEdgeMode = true;
   htCheck("hollow cuboids and per-edge shapes are refused", !lidFrameAvailable(box) && !lidFrameAvailable(rag)
           && !sidePanelFrameAvailable(box) && !sidePanelFrameAvailable(rag), "");
-  htCheck("a hollow shape is not wrapped", !wrapShapeEligible(0), "");
+  shapes.get(0).hollowMode = true;
+  shapes.get(0).sideTextureMode = TEX_WRAP_FULL;
+  htCheck("a hollow shape can be wrapped", wrapShapeEligible(0), "");
+  shapes.get(0).sideTextureMode = TEX_NONE;
+  shapes.get(0).hollowMode = false;
 
   // Same layout whatever scale it is drawn at
   loadGlobalsFrom(htTube(6, 40, 50, true, 5));

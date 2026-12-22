@@ -2,13 +2,14 @@
 // TEMPLATEPARTS.PDE - The separate pieces of one template, for arranging them on the page
 //
 // A template is several pieces of paper: the strip (or its two halves when split), the inner
-// wall of a hollow shape, and the two lids. Each can be dragged on the page on its own. A
+// wall of a hollow shape (also in halves when split), and the two lids. Each can be dragged on the page on its own. A
 // drag changes that piece's offset, which belongs to the SHAPE, so every copy of the shape
 // keeps the same arrangement -- the same as the lid offset sliders always did.
 //
 // Dragging the strip moves the strip alone: the copy moves, and the lid, inner wall and base
-// offsets move back by the same amount so those stay where they are. Dragging a free spot
-// inside the template, or any part with Shift held, still moves the whole template.
+// offsets move back by the same amount so those stay where they are. The whole template moves
+// by the frame around it (drawTemplateHover), by a free spot inside it, or by any part with
+// Shift held.
 //
 // Every rect here is an axis-aligned box { left, top, w, h } in the copy frame, in current px,
 // the frame drawPlan() draws in. A rotated lid gets the box around its rotated outline.
@@ -16,7 +17,7 @@
 //----------------------------------------------------------------------
 
 final int TP_NONE = -1, TP_STRIP = 0, TP_HALF1 = 1, TP_HALF2 = 2, TP_INNER = 3,
-          TP_BOT_LID = 4, TP_TOP_LID = 5;
+          TP_BOT_LID = 4, TP_TOP_LID = 5, TP_INNER2 = 6;   // the inner wall's second half when split
 
 boolean tpIsLid(int kind) { return kind == TP_BOT_LID || kind == TP_TOP_LID; }
 
@@ -25,7 +26,8 @@ String tpName(int kind) {
     case TP_STRIP:   return "strip";
     case TP_HALF1:   return "strip half 1";
     case TP_HALF2:   return "strip half 2";
-    case TP_INNER:   return "inner wall";
+    case TP_INNER:   return tpSplitActive() ? "inner wall half 1" : "inner wall";
+    case TP_INNER2:  return "inner wall half 2";
     case TP_BOT_LID: return "bottom lid";
     case TP_TOP_LID: return "top lid";
   }
@@ -55,8 +57,8 @@ float[] tpUnion(float[] a, float[] b) {
   return new float[]{ l, t, r - l, btm - t };
 }
 
-// Where the hollow inner wall's strip starts (copy frame px), as drawTrapezoidsHollow() and
-// drawTrapezoidsPerEdgeHollow() place it.
+// Where the hollow inner wall's strip starts (copy frame px) when the strip is not split.
+// Split, innerWallPieces() places its halves (InnerWall.pde).
 PVector innerWallOriginPx() {
   boolean perEdge = (perEdgeMode || cuboidMode) && edgeTop_px != null && edgeBot_px != null;
   return new PVector(uiInnerWallOffsetX * MM_current,
@@ -92,6 +94,10 @@ ArrayList<float[]> templatePartRects() {
                          h1[1] + uiSplitHalf1OffsetY * MM_current, h1[2], h1[3] });
     out.add(new float[]{ TP_HALF2, h2[0] + uiSplitHalf2OffsetX * MM_current,
                          h2[1] + splitSpacing + uiSplitHalf2OffsetY * MM_current, h2[2], h2[3] });
+    InnerWall w = innerWallOf();
+    if (w != null) for (InnerPiece p : innerWallPieces(w)) {
+      out.add(new float[]{ p.kind, p.x + p.box[0], p.y + p.box[1], p.box[2] - p.box[0], p.box[3] - p.box[1] });
+    }
   } else {
     out.add(new float[]{ TP_STRIP, strip[0], strip[1], strip[2], strip[3] });
     if (hollowMode) {
@@ -183,7 +189,12 @@ void tpMovePart(int kind, float pageDx, float pageDy) {
   switch (kind) {
     case TP_BOT_LID: uiBotLidOffsetX += dx; uiBotLidOffsetY += dy; break;
     case TP_TOP_LID: uiTopLidOffsetX += dx; uiTopLidOffsetY += dy; break;
-    case TP_INNER:   uiInnerWallOffsetX += dx; uiInnerWallOffsetY += dy; break;
+    case TP_INNER:
+      uiInnerWallOffsetX += dx; uiInnerWallOffsetY += dy;
+      // The second half's offset is on top of this one: take it back, so it stays put
+      if (tpSplitActive()) { uiInnerHalf2OffsetX -= dx; uiInnerHalf2OffsetY -= dy; }
+      break;
+    case TP_INNER2:  uiInnerHalf2OffsetX += dx; uiInnerHalf2OffsetY += dy; break;
     case TP_HALF1:   uiSplitHalf1OffsetX += dx; uiSplitHalf1OffsetY += dy; break;
     case TP_HALF2:   uiSplitHalf2OffsetX += dx; uiSplitHalf2OffsetY += dy; break;
     case TP_STRIP:
@@ -243,4 +254,92 @@ int partUnderPointer(ShapeSpec s, int rep, boolean lidPass, PVector mMM) {
   int kind = tpPartAt(s, lx, ly, lidPass || !apart, !lidPass);
   if (kind == TP_STRIP && s.nRep > 1) return TP_NONE;
   return kind;
+}
+
+// ---------------------------------------------------------------------------
+// The drag frame: a bar along each of a template's four sides, shown while the pointer is on
+// the template. Pressing on any of the bars moves the whole template.
+// ---------------------------------------------------------------------------
+
+final float DRAG_FRAME_SCREEN_PX = 16;
+
+float dragFramePx() { return DRAG_FRAME_SCREEN_PX / SCREEN_SCALE; }
+
+float[] grownBox(float[] b, float by) {
+  return new float[]{ b[0] - by, b[1] - by, b[2] + 2 * by, b[3] + 2 * by };
+}
+
+// Drawn after every template, in the pattern frame, so no neighbour covers it. Stays up while
+// a whole template is being dragged.
+void drawTemplateHover(int page) {
+  if (!freePlacementMode || pageOverview || page != currentPage) return;
+  int si, rep, kind = TP_NONE;
+  boolean lidPass, dragging = draggedShapeIdx >= 0;
+  if (dragging) {
+    if (draggedPartKind != TP_NONE) return;
+    si = draggedShapeIdx; rep = draggedRepIdx; lidPass = draggedLidPart;
+  } else {
+    if (mousePressed || !mouseInCanvasArea()) return;
+    PVector mMM = screenToPatternMM(mouseX, mouseY);
+    int[] hit = pickTemplateAt(mMM, page);
+    if (hit[0] < 0) return;
+    si = hit[0]; rep = hit[1]; lidPass = hit[2] == 1;
+    if (!(keyPressed && keyCode == SHIFT)) kind = partUnderPointer(shapes.get(si), rep, lidPass, mMM);
+  }
+  ShapeSpec s = shapes.get(si);
+  if (s.cachedBBox == null) return;
+  PVector off = tpCopyOffset(s, rep, lidPass);
+  pushMatrix();
+  pushStyle();
+  rectMode(CORNER);
+  translate(off.x, off.y);
+  rotate(radians(s.patRotation));
+  drawDragFrame(lidPass ? lidPartBox(s) : stripPartBox(s, rep), kind == TP_NONE);
+  float[] hb = kind != TP_NONE ? tpPartRect(s, kind) : null;
+  if (hb != null) {
+    float m = 1 / SCREEN_SCALE;
+    noFill();
+    stroke(120, 180, 255);
+    strokeWeight(1.5 * m);
+    rect(hb[0] - m, hb[1] - m, hb[2] + 2 * m, hb[3] + 2 * m);
+    fill(60, 120, 200);
+    noStroke();
+    textAlign(LEFT, TOP);
+    pageText(10 / SCREEN_SCALE);
+    text("drag: " + tpName(kind), hb[0] + 2 * m, hb[1] + hb[3] + 2 * m);
+  }
+  popStyle();
+  popMatrix();
+}
+
+// Four bars just outside box, each with the sign along it. active: a press here moves the
+// whole template, so the bars are solid; otherwise they are faint.
+void drawDragFrame(float[] box, boolean active) {
+  float t = dragFramePx();
+  float x = box[0], y = box[1], w = box[2], h = box[3];
+  noStroke();
+  fill(active ? color(50, 150, 255, 230) : color(120, 180, 255, 90));
+  rect(x - t, y - t, w + 2 * t, t);   // top
+  rect(x - t, y + h, w + 2 * t, t);   // bottom
+  rect(x - t, y, t, h);               // left
+  rect(x + w, y, t, h);               // right
+  fill(active ? color(255) : color(40, 95, 170));
+  pageText(10 / SCREEN_SCALE);
+  textAlign(CENTER, CENTER);
+  dragFrameSign(x + w / 2, y - t / 2, 0, w);
+  dragFrameSign(x + w / 2, y + h + t / 2, 0, w);
+  dragFrameSign(x - t / 2, y + h / 2, -HALF_PI, h);
+  dragFrameSign(x + w + t / 2, y + h / 2, HALF_PI, h);
+}
+
+// The sign centred on a bar; shorter when the side is short.
+void dragFrameSign(float cx, float cy, float angle, float room) {
+  String sign = "drag whole template";
+  if (textWidth(sign) > room) sign = "drag all";
+  if (textWidth(sign) > room) return;
+  pushMatrix();
+  translate(cx, cy);
+  rotate(angle);
+  text(sign, 0, -1 / SCREEN_SCALE);
+  popMatrix();
 }

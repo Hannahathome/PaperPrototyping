@@ -70,8 +70,9 @@ class WrapChain {
 boolean wrapShapeEligible(int idx) {
   if (shapes == null || idx < 0 || idx >= shapes.size()) return false;
   ShapeSpec s = shapes.get(idx);
-  // lidFrameAvailable() also admits cuboids and hollow shapes, which wrapFrameAvailable() does not.
-  return s.sideTextureMode == TEX_WRAP_FULL && lidFrameAvailable(s) && !s.cuboidMode && !s.hollowMode && !kreslingMode;
+  // lidFrameAvailable() also admits cuboids, which wrapFrameAvailable() does not. Hollow shapes
+  // are in: only their outer wall and lids take part, so a stack of tubes wraps like any other.
+  return s.sideTextureMode == TEX_WRAP_FULL && lidFrameAvailable(s) && !s.cuboidMode && !kreslingMode;
 }
 
 // The parent vertex that the child's vertex 0 lands on, as a real number of panels. A whole

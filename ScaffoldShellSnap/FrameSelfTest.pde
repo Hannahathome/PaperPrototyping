@@ -601,17 +601,40 @@ void frameTestDimensionRecord() {
   hollow.enableInnerShape = true;
   hollow.nSidesInner = 5;
   hollow.innerShapeRotation = 12;
+  hollow.hollowClosedBottom = true;
   hollow.frame.enabled = false;
+  hollow.splitStrip = true;
+  hollow.nRep = 2;
+  hollow.repPositions = new PVector[]{ new PVector(12, 34), new PVector(56, 78) };
+  hollow.repPages = new int[]{ 0, 1 };
 
   ShapeSpec box = ftFramedShape(160, 40);
   box.nSides = 4;
   box.cuboidMode = true;
 
-  ftSetShapes(frustum, plain, hollow, box);
+  // Low: its tabs are longer than half its height, and one setting does not fit at all
+  ShapeSpec low = ftFramedShape(180, 10);
+  low.frame.enabled = false;
+  low.tabDepth = 8;
+  ShapeSpec lower = ftFramedShape(180, 10);
+  lower.frame.enabled = false;
+  lower.tabDepth = 15;
+
+  ftSetShapes(frustum, plain, hollow, box, low, lower);
+  boolean realFree = freePlacementMode;
+  int realPages = pageCount;
+  ArrayList<Connection> realConns = connections;
+  freePlacementMode = true;
+  pageCount = 2;
+  connections = new ArrayList<Connection>();
+  connections.add(new Connection(0, 1, FACE_SIDE, 2, new PVector(3, -4)));
   String path = exportShapeRecord("selftest_record", "T");
+  freePlacementMode = realFree;
+  pageCount = realPages;
+  connections = realConns;
   JSONArray arr = loadJSONArray(path);
-  ftCheck("one entry per shape, scaffold or not", arr != null && arr.size() == 4, "");
-  if (arr == null || arr.size() != 4) return;
+  ftCheck("one entry per shape, scaffold or not", arr != null && arr.size() == 6, "");
+  if (arr == null || arr.size() != 6) return;
 
   ArrayList<ShapeSpec> back = new ArrayList<ShapeSpec>();
   for (int i = 0; i < arr.size(); i++) back.add(buildShapeFromJSON(arr.getJSONObject(i)));
@@ -641,6 +664,22 @@ void frameTestDimensionRecord() {
           && back.get(2).innerDiameterMM == 22.25 && back.get(2).enableInnerShape
           && back.get(2).nSidesInner == 5 && back.get(2).innerShapeRotation == 12, "");
   ftCheck("which a plain shape does not get", !back.get(1).innerSizeByDiameter && !back.get(1).enableInnerShape, "");
+  ftCheck("a closed bottom comes back", back.get(2).hollowClosedBottom && !back.get(1).hollowClosedBottom
+          && !arr.getJSONObject(1).hasKey("closed_bottom"), "");
+  ftCheck("a split strip comes back", back.get(2).splitStrip && !back.get(1).splitStrip, "");
+
+  JSONArray placed = arr.getJSONObject(2).getJSONArray("placed");
+  ftCheck("every copy is listed with its page", placed.size() == 2 && placed.getJSONObject(0).getInt("page") == 1
+          && placed.getJSONObject(1).getInt("page") == 2, "");
+  JSONObject p0 = placed.getJSONObject(0), p1 = placed.getJSONObject(1);
+  ftNear("as far apart as they lie", p1.getFloat("x_mm") - p0.getFloat("x_mm"), 44, 0.01);
+  ftNear("down the page too", p1.getFloat("y_mm") - p0.getFloat("y_mm"), 44, 0.01);
+  JSONObject on = arr.getJSONObject(1).getJSONObject("connected_to");
+  ftCheck("a connected shape says what it stands on", on != null && on.getString("shape").equals("Lamp base")
+          && on.getString("face").equals("side 3") && on.getFloat("y_mm") == -4, "");
+  ftCheck("a low shape gets the tab length asked for", !arr.getJSONObject(4).hasKey("tab_depth_cut_mm"), "");
+  ftNear("and one that does not fit is recorded as cut", arr.getJSONObject(5).getFloat("tab_depth_cut_mm", 0), 9, 0.01);
+
   ftCheck("cuboid is recorded", arr.getJSONObject(3).hasKey("cuboid_mm"), "");
   ftCheck("and flagged as not rebuilt", jsonApproximatedCount(arr) == 1, "");
 

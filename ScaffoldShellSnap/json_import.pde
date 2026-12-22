@@ -258,6 +258,13 @@ ShapeSpec buildShapeFromJSON(JSONObject e) {
     s.shapeColor      = parseHexColor(hexColor);
     s.fillColorEnabled = true;
   }
+  // The inner wall's fill colour, "#RRGGBB" (InnerTexture.pde)
+  String innerHex = e.isNull("inner_color") ? "" : e.getString("inner_color", "");
+  s.innerTex = new InnerTex();
+  if (innerHex.length() > 0) {
+    s.innerTex.fill = parseHexColor(innerHex);
+    s.innerTex.fillOn = true;
+  }
 
   // saveGlobalsTo() carried over whatever shape happened to be selected.
   if (exact) {
@@ -268,11 +275,13 @@ ShapeSpec buildShapeFromJSON(JSONObject e) {
     s.innerSizeByDiameter = e.hasKey("inner_diameter_mm");
     s.innerDiameterMM     = e.getFloat("inner_diameter_mm", s.innerDiameterMM);
     s.enableInnerShape    = e.hasKey("inner_sides");
+    s.hollowClosedBottom  = s.hollowMode && e.getBoolean("closed_bottom", false);
     s.nSidesInner         = e.getInt("inner_sides", s.nSidesInner);
     s.innerShapeRotation  = e.getFloat("inner_rotation_deg", 0);
     s.tabDepth      = e.getFloat("tab_depth_mm", s.tabDepth);
     s.flapDepth     = e.getFloat("flap_depth_mm", s.flapDepth);
   }
+  if (exact) s.splitStrip = e.getBoolean("split_strip", false);
   // Lids left off the template; absent means the lid is there
   s.printBotLid = e.getBoolean("bottom_lid", true);
   s.printTopLid = e.getBoolean("top_lid", true);

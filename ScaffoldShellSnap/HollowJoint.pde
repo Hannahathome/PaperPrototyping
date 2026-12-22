@@ -82,7 +82,9 @@ PVector[] lidHolePolygonMM(ShapeSpec s, boolean isTop) {
 // two inner rims tab together just like the outer ones.
 boolean connectionCutsInner(Connection c) {
   if (c == null || shapes == null || c.childShapeIdx < 0 || c.childShapeIdx >= shapes.size()) return false;
-  return hollowConnectable(shapes.get(c.childShapeIdx)) && !holesLinked(c);
+  ShapeSpec ch = shapes.get(c.childShapeIdx);
+  // A child that mates by its closed end has no hole there, so no inner tabs either.
+  return hollowConnectable(ch) && lidIsRing(ch, c.childFlipped) && !holesLinked(c);
 }
 
 // A hollow child tabbed to its host at the outer rim. Its corners have to sit on the host's:
@@ -179,42 +181,7 @@ boolean ringSlitsFit(Connection c) {
   return true;
 }
 
-// ---------------------------------------------------------------------------
-// Pairing marks
-// ---------------------------------------------------------------------------
-
-// Middle of one of the loaded shape's outer lid tabs, px from the lid's centre. The tab is on
-// the second half of its edge (drawPolygonLidHollow).
-PVector lidTabCentrePx(boolean isTop, int i) {
-  int n = max(3, nSides);
-  return rotatedBy(lidEdgePx(isTop) / 4, -(lidApothemPx(isTop) + tabDepth_px * 0.5), (i % n) * 360.0 / n);
-}
-
-float lidTabMarkRadiusPx(Connection c, boolean isTop) {
-  return min(connectionMarkRadiusMM(c) * MM_current, min(tabDepth_px * 0.3, lidEdgePx(isTop) * 0.12));
-}
-
-// The mark on the HOST lid, at the current origin (the joint's centre), or on a tab when there
-// is no paper there. The loaded shape is the host.
-void drawHostPairMark(Connection c, boolean isTop) {
-  if (hollowMode && shapes != null) {
-    PVector[] hole = lidHolePolygonMM(shapes.get(c.parentShapeIdx), isTop);
-    float r = connectionMarkRadiusMM(c);
-    boolean onPaper = !pointInPoly(hole, c.posLocal.x, c.posLocal.y);
-    for (int i = 0; i < hole.length; i++) {
-      if (pointSegment(c.posLocal, hole[i], hole[(i + 1) % hole.length]) < r) onPaper = false;
-    }
-    if (!onPaper) {
-      PVector at = lidTabCentrePx(isTop, c.markId);
-      pushMatrix();
-      translate(at.x - c.posLocal.x * MM_current, at.y - c.posLocal.y * MM_current);
-      drawConnectionPairMark(c, lidTabMarkRadiusPx(c, isTop));
-      popMatrix();
-      return;
-    }
-  }
-  drawConnectionPairMark(c);
-}
+// Pairing marks on a hollow shape's tabs: PairMarks.pde
 
 // ---------------------------------------------------------------------------
 // Equal holes
@@ -231,7 +198,10 @@ void drawHostPairMark(Connection c, boolean isTop) {
 
 boolean holesLinked(Connection c) {
   if (c == null || shapes == null || !c.onLid() || !connectionNeedsNoCut(c)) return false;
-  return hollowConnectable(shapes.get(c.parentShapeIdx)) && hollowConnectable(shapes.get(c.childShapeIdx));
+  ShapeSpec host = shapes.get(c.parentShapeIdx), ch = shapes.get(c.childShapeIdx);
+  // Both lids that meet have to be rings: a closed end has no hole to match.
+  return hollowConnectable(host) && hollowConnectable(ch)
+      && lidIsRing(host, c.onTopLid()) && lidIsRing(ch, c.childFlipped);
 }
 
 // The child's inner rotation that lines up with the host's, and the other way round. The same

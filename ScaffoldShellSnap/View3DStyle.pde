@@ -210,13 +210,19 @@ PVector[] liftOffFace(PVector[] q, float d) {
 
 final color CASING_FILL = 0x6EEBEEF5;   // (235, 238, 245) at alpha 110
 
-// Hollow shapes show their outer skin only, which is what a rig cuts.
+// A hollow shape also gets its inner wall, and lids open in the middle. It has no rig cutouts:
+// a scaffold cannot go in one yet (frameUnavailableReason).
 void drawCasing3D(PGraphics pg, int idx) {
   PVector[] topVerts = getPolygonVertices(true);
   PVector[] botVerts = getPolygonVertices(false);
   if (topVerts == null || botVerts == null) return;
   int n = min(topVerts.length, botVerts.length);
   if (n < 3) return;
+
+  // Null when the shape is not hollow, or its inner wall does not fit.
+  PVector[] topInner = getPolygonVerticesInner(true);
+  PVector[] botInner = getPolygonVerticesInner(false);
+  boolean hollow = topInner != null && botInner != null;
 
   ArrayList<CutoutHole3D> holes = cutoutHoles3D(idx, botVerts, topVerts);
 
@@ -241,11 +247,26 @@ void drawCasing3D(PGraphics pg, int idx) {
   pg.beginShape();
   for (int i = 0; i < n; i++) pg.vertex(topVerts[i].x, topVerts[i].y, topVerts[i].z);
   casingHoleContours(pg, holes, -1);
+  // Both rings run the same way round, so a hole takes the opposite order to its lid.
+  if (hollow) casingInnerContour(pg, topInner, true);
   pg.endShape(CLOSE);
 
   pg.beginShape();
   for (int i = n - 1; i >= 0; i--) pg.vertex(botVerts[i].x, botVerts[i].y, botVerts[i].z);
+  if (hollow && lidIsRing(false)) casingInnerContour(pg, botInner, false);   // closed at the bottom: no hole
   pg.endShape(CLOSE);
+
+  if (hollow) {
+    for (int i = 0; i < topInner.length; i++) {
+      int j = (i + 1) % topInner.length;
+      pg.beginShape();
+      pg.vertex(botInner[i].x, botInner[i].y, botInner[i].z);
+      pg.vertex(topInner[i].x, topInner[i].y, topInner[i].z);
+      pg.vertex(topInner[j].x, topInner[j].y, topInner[j].z);
+      pg.vertex(botInner[j].x, botInner[j].y, botInner[j].z);
+      pg.endShape(CLOSE);
+    }
+  }
 
   pg.hint(ENABLE_DEPTH_MASK);
 
@@ -253,6 +274,18 @@ void drawCasing3D(PGraphics pg, int idx) {
   pg.noFill();
   pg.stroke(60);
   pg.strokeWeight(1.5);
+  casingFolds(pg, topVerts, botVerts, n);
+  if (hollow) casingFolds(pg, topInner, botInner, topInner.length);
+
+  // Cut edges, in the flat pattern's colours: blue, red where it crosses a fold.
+  for (CutoutHole3D h : holes) {
+    strokeCutout3D(pg, h);
+    drawCutoutOutline3D(pg, h.quad);
+  }
+  pg.popStyle();
+}
+
+void casingFolds(PGraphics pg, PVector[] topVerts, PVector[] botVerts, int n) {
   pg.beginShape();
   for (int i = 0; i < n; i++) pg.vertex(topVerts[i].x, topVerts[i].y, topVerts[i].z);
   pg.endShape(CLOSE);
@@ -262,13 +295,16 @@ void drawCasing3D(PGraphics pg, int idx) {
   for (int i = 0; i < n; i++) {
     pg.line(topVerts[i].x, topVerts[i].y, topVerts[i].z, botVerts[i].x, botVerts[i].y, botVerts[i].z);
   }
+}
 
-  // Cut edges, in the flat pattern's colours: blue, red where it crosses a fold.
-  for (CutoutHole3D h : holes) {
-    strokeCutout3D(pg, h);
-    drawCutoutOutline3D(pg, h.quad);
+// The opening of a hollow shape's lid, as a contour of the lid being built.
+void casingInnerContour(PGraphics pg, PVector[] inner, boolean reversed) {
+  pg.beginContour();
+  for (int k = 0; k < inner.length; k++) {
+    PVector v = inner[reversed ? inner.length - 1 - k : k];
+    pg.vertex(v.x, v.y, v.z);
   }
-  pg.popStyle();
+  pg.endContour();
 }
 
 // Adds every hole on `face` to the shape being built, as contours. Wound the other way to the

@@ -58,15 +58,21 @@ void drawWrapCapToPG(PGraphics pg, boolean isTop, boolean printedMirror) {
   pg.textureWrap(CLAMP);
   pg.hint(ENABLE_TEXTURE_MIPMAPS);
 
+  // A hollow shape's lid is a ring. Its hole is drawn the print bleed smaller, so a cut that
+  // lands a little off still meets printed paper.
+  final PVector[] hole = lidIsRing(isTop) ? wrapHoleVertsPx(isTop, textureBleedPx()) : null;
+
   pg.beginShape(TRIANGLES);
   pg.texture(wrapImg);
+
+  if (hole != null) wrapRingVertices(pg, V, hole, printedMirror, sEnds, tPole, tRim, density, false, 0);
 
   for (int i = 0; i < n; i++) {
     PVector A = V[i], B = V[(i + 1) % n];
     float[] sAB = wrapCapEdgeS(i, printedMirror, sEnds);
     float sA = sAB[0], sB = sAB[1];
 
-    for (int ring = 0; ring < density; ring++) {
+    for (int ring = 0; ring < density && hole == null; ring++) {
       float r0 = (float) ring / density;          // 0 = centre, 1 = rim
       float r1 = (float) (ring + 1) / density;
       float t0 = lerp(tPole, tRim, r0);
@@ -278,6 +284,8 @@ void drawWrapCap3D(PGraphics pg, PVector[] verts, boolean isTop) {
   final float tRim  = isTop ? wrapTTopRim() : wrapTBottomRim();
   final float tPole = wrapTPole(isTop);
   final float y = verts[0].y;
+  // A hollow shape's lid is a ring round the inner wall's rim.
+  final PVector[] inner = lidIsRing(isTop) ? getPolygonVerticesInner(isTop) : null;
 
   pg.pushStyle();
   pg.noStroke();
@@ -288,6 +296,17 @@ void drawWrapCap3D(PGraphics pg, PVector[] verts, boolean isTop) {
 
   pg.beginShape(TRIANGLES);
   pg.texture(wrapImg);
+
+  if (inner != null) {
+    // The cap's plane is (x, z) here; the ring works in a plane's (x, y).
+    PVector[] rim = new PVector[n], hole = new PVector[inner.length];
+    for (int i = 0; i < n; i++) rim[i] = new PVector(verts[i].x, verts[i].z);
+    for (int i = 0; i < inner.length; i++) hole[i] = new PVector(inner[i].x, inner[i].z);
+    wrapRingVertices(pg, rim, hole, false, sEnds, tPole, tRim, density * 2, true, y);
+    pg.endShape();
+    pg.popStyle();
+    return;
+  }
 
   for (int i = 0; i < n; i++) {
     PVector A = verts[i], B = verts[(i + 1) % n];
@@ -326,4 +345,92 @@ void drawWrapCap3D(PGraphics pg, PVector[] verts, boolean isTop) {
 
   pg.endShape();
   pg.popStyle();
+}
+
+// ---------------------------------------------------------------------------
+// Hollow shapes: the caps are rings
+// ---------------------------------------------------------------------------
+//
+// A donut lid takes the same (s, t) as a whole lid at every point it still has, so the
+// picture runs over the rim exactly as it does on a solid shape; the middle of it falls in
+// the hole and is cut away. The ring is meshed from donutRingTriangles(), each triangle cut
+// into small ones, and each vertex looks its (s, t) up from where it lies: in which edge's
+// sector, and how far out towards the rim.
+
+// The hole in the loaded shape's printed lid (px, about the lid's centre), shrunk by
+// shrinkPx all round. Null when there is no hole to speak of.
+PVector[] wrapHoleVertsPx(boolean isTop, float shrinkPx) {
+  int n = innerSideCount();
+  float edge = innerEdgePx(isTop);
+  float ap = (edge / 2.0) / tan(PI / n);
+  if (edge <= 0 || ap <= shrinkPx) return null;
+  float rot = innerShapeOn() ? holePageRotation(innerShapeRotation, isTop) : 0;
+  return regularPolygonMM(n, edge * (ap - shrinkPx) / ap, rot);   // works in any unit
+}
+
+// The ring between rim V and hole H (both about the cap's centre, in the cap's plane), emitted
+// as textured TRIANGLES inside the caller's beginShape(). Built like the whole-lid mesh: edge
+// by edge, out along the rays from the centre, so every point takes the (s, t) the whole lid
+// gives it and the image's seam runs straight down a ray. Each ray starts where it leaves the
+// hole; the hole's own corners get a ray of their own, so its outline is followed exactly.
+// Plane (x, y) goes to the page as (x, y), or in 3D to (x, y3, y).
+void wrapRingVertices(PGraphics pg, PVector[] V, PVector[] H, boolean printedMirror,
+                      float[][] sEnds, float tPole, float tRim, int k, boolean in3D, float y3) {
+  int n = V.length;
+  k = max(2, k);
+  for (int i = 0; i < n; i++) {
+    PVector A = V[i], B = V[(i + 1) % n];
+    float[] sAB = wrapCapEdgeS(i, printedMirror, sEnds);
+    float cAB = A.x * B.y - A.y * B.x;
+
+    FloatList arcs = new FloatList();
+    for (int j = 0; j <= k; j++) arcs.append((float) j / k);
+    for (PVector h : H) {
+      float cAP = A.x * h.y - A.y * h.x, cPB = h.x * B.y - h.y * B.x;
+      if (cAP * cAB <= 0 || cPB * cAB <= 0) continue;   // not strictly inside this edge's sector
+      arcs.append(cAP / (cAP + cPB));
+    }
+    arcs.sort();
+
+    for (int j = 0; j + 1 < arcs.size(); j++) {
+      float a0 = arcs.get(j), a1 = arcs.get(j + 1);
+      if (a1 - a0 < 1e-6) continue;
+      PVector Q0 = PVector.lerp(A, B, a0), Q1 = PVector.lerp(A, B, a1);
+      float h0 = wrapRayHoleR(Q0, H), h1 = wrapRayHoleR(Q1, H);
+      float s0 = lerp(sAB[0], sAB[1], a0), s1 = lerp(sAB[0], sAB[1], a1);
+      for (int ring = 0; ring < k; ring++) {
+        float f0 = (float) ring / k, f1 = (float) (ring + 1) / k;
+        float r00 = lerp(h0, 1, f0), r01 = lerp(h0, 1, f1);   // along the ray at a0
+        float r10 = lerp(h1, 1, f0), r11 = lerp(h1, 1, f1);   // along the ray at a1
+        wrapRingVertex(pg, Q0, r00, s0, tPole, tRim, in3D, y3);
+        wrapRingVertex(pg, Q1, r10, s1, tPole, tRim, in3D, y3);
+        wrapRingVertex(pg, Q0, r01, s0, tPole, tRim, in3D, y3);
+        wrapRingVertex(pg, Q1, r10, s1, tPole, tRim, in3D, y3);
+        wrapRingVertex(pg, Q1, r11, s1, tPole, tRim, in3D, y3);
+        wrapRingVertex(pg, Q0, r01, s0, tPole, tRim, in3D, y3);
+      }
+    }
+  }
+}
+
+void wrapRingVertex(PGraphics pg, PVector Q, float r, float s, float tPole, float tRim, boolean in3D, float y3) {
+  PVector uv = wrapUV(s, lerp(tPole, tRim, r), wrapImg);
+  if (in3D) pg.vertex(Q.x * r, y3, Q.y * r, uv.x, uv.y);
+  else      pg.vertex(Q.x * r, Q.y * r, uv.x, uv.y);
+}
+
+// How far out along the ray from the centre to rim point Q the hole ends, as a fraction of
+// the way to Q. The hole is convex and holds the centre, so the ray leaves it once.
+float wrapRayHoleR(PVector Q, PVector[] H) {
+  float best = 0;
+  for (int i = 0; i < H.length; i++) {
+    PVector C = H[i], D = H[(i + 1) % H.length];
+    float ex = D.x - C.x, ey = D.y - C.y;
+    float den = Q.x * ey - Q.y * ex;                       // cross(Q, E)
+    if (abs(den) < 1e-9) continue;
+    float u = (C.x * ey - C.y * ex) / den;                 // cross(C, E) / cross(Q, E)
+    float w = (C.x * Q.y - C.y * Q.x) / den;               // cross(C, Q) / cross(Q, E)
+    if (u > 0 && w >= -1e-4 && w <= 1 + 1e-4) best = max(best, u);
+  }
+  return constrain(best, 0, 1);
 }

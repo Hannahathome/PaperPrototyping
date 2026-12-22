@@ -325,10 +325,21 @@ void mouseMoved() {
   }
 }
 
+// Keyboard shortcuts are switched off: everything is done with the mouse. The handlers below
+// are kept so they can be switched back on by setting this to true. Typing in the image
+// cropper is text input, not a shortcut, and keeps working either way.
+final boolean KEY_SHORTCUTS_ENABLED = false;
+
 void keyPressed() {
   // When the texture cropper is open, route all key events to it
   if (cropperActive && imageCropper != null) {
     imageCropper.handleKeyPressed(key, keyCode);
+    return;
+  }
+  // Processing quits the sketch on Escape by default; with shortcuts off that is swallowed
+  // too, so a stray key press cannot close the window and lose the work.
+  if (!KEY_SHORTCUTS_ENABLED) {
+    if (key == ESC) key = 0;
     return;
   }
   
@@ -544,6 +555,7 @@ void keyPressed() {
   }
 }
 void keyReleased() {
+  if (!KEY_SHORTCUTS_ENABLED) return;
   if (key >= '1' && key <= '4') {
     controlMode = 0;
   }
@@ -882,11 +894,21 @@ void handleTemplateEditModeClick() {
 // Requires each shape's cachedBBox to be populated by the draw loop.
 // ---------------------------------------------------------------------------
 int[] pickShape(float sx, float sy) {
-  return pickShapeAt(screenToPatternMM(sx, sy), currentPage);
+  return pickTemplateAt(screenToPatternMM(sx, sy), currentPage);
+}
+
+// What a press on the page grabs: a template, or else the drag frame around one
+// (TemplateParts.pde). Templates come first, so a frame never covers a neighbour.
+int[] pickTemplateAt(PVector mMM, int page) {
+  int[] hit = pickShapeAt(mMM, page);
+  return hit[0] >= 0 ? hit : pickShapeAt(mMM, page, dragFramePx());
 }
 
 // The same for a position already in pattern mm, on a given page.
-int[] pickShapeAt(PVector mMM, int page) {
+int[] pickShapeAt(PVector mMM, int page) { return pickShapeAt(mMM, page, 0); }
+
+// grow: how far outside its box (px) a template still counts as hit.
+int[] pickShapeAt(PVector mMM, int page, float grow) {
   if (shapes == null) return new int[]{-1, -1, 0};
   for (int si = shapes.size() - 1; si >= 0; si--) {
     ShapeSpec _ps = shapes.get(si);
@@ -896,14 +918,14 @@ int[] pickShapeAt(PVector mMM, int page) {
       if (lidsApart(_ps, ri) && repLidPage(_ps, ri) == page) {
         PVector off = lidPassOffset(_ps, ri, _ps.cachedLidTop);   // px
         float[] lb = lidPartBox(_ps);
-        if (boxHasMM(lb, toCopyMM(_ps, off, mMM))) {
+        if (boxHasMM(grownBox(lb, grow), toCopyMM(_ps, off, mMM))) {
           return new int[]{si, ri, 1};
         }
       }
       if (repPage(_ps, ri) != page) continue;
       // box = { left, top, w, h } in px; left ≤ 0, top ≤ -tabDepth
       float[] box = stripPartBox(_ps, ri);
-      if (boxHasMM(box, toCopyMM(_ps, repOffset(_ps, ri, _ps.cachedBBox), mMM))) {
+      if (boxHasMM(grownBox(box, grow), toCopyMM(_ps, repOffset(_ps, ri, _ps.cachedBBox), mMM))) {
         return new int[]{si, ri, 0};
       }
     }

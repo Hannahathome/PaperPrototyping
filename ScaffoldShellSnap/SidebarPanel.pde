@@ -448,6 +448,12 @@ class SidebarPanel {
     return cuboidMode ? togglesYWhenCuboidOn : togglesYWhenCuboidOff;
   }
 
+  // The - (dir -1) and + (dir 1) buttons at the right of the TAB LENGTH label: { x, y, w, h }.
+  float[] tabStepRect(int dir) {
+    float right = x + w - SIDEBAR_PADDING;
+    return new float[]{ dir > 0 ? right - 22 : right - 22 - 50 - 22, tabLengthRowY() - 2, 22, 17 };
+  }
+
   // Draws the "TAB LENGTH" label + preset buttons (5 / 10 / 15 mm) on the Shape tab.
   void drawTabLengthButtons() {
     pushStyle();
@@ -457,6 +463,32 @@ class SidebarPanel {
     textAlign(LEFT, TOP);
     uiText(13);
     text("TAB LENGTH", round(x + SIDEBAR_PADDING), round(rowY));
+
+    // Any length in 1 mm steps, for shapes the presets are too coarse for
+    for (int dir = -1; dir <= 1; dir += 2) {
+      float[] r = tabStepRect(dir);
+      boolean hov = mouseX >= r[0] && mouseX <= r[0] + r[2] && mouseY >= r[1] && mouseY <= r[1] + r[3];
+      fill(hov ? color(120, 120, 130) : color(100, 100, 110));
+      noStroke();
+      rect(r[0], r[1], r[2], r[3], 3);
+      fill(255);
+      textAlign(CENTER, CENTER);
+      uiText(13);
+      text(dir < 0 ? "−" : "+", r[0] + r[2] / 2, r[1] + r[3] / 2);
+    }
+    String limit = tabLengthLimitText();
+    float[] minus = tabStepRect(-1), plus = tabStepRect(1);
+    fill(0);
+    textAlign(CENTER, CENTER);
+    uiText(12);
+    text(nf(tabDepth, 0, tabDepth == round(tabDepth) ? 0 : 1) + " mm",
+         (minus[0] + minus[2] + plus[0]) / 2, minus[1] + minus[3] / 2);
+    if (!limit.isEmpty()) {
+      fill(190, 90, 20);
+      textAlign(RIGHT, CENTER);
+      uiText(11);
+      text(limit, minus[0] - 8, minus[1] + minus[3] / 2);
+    }
 
     float btnY = rowY + 18;
     float btnH = 26;
@@ -479,6 +511,12 @@ class SidebarPanel {
   }
   
   void drawTextureContent() {
+    // A hollow shape's inner wall has its own settings, behind the Outside / Inside switch
+    if (innerTexShown()) {
+      drawInnerTexContent();   // InnerTexture.pde
+      return;
+    }
+    drawTexSideSwitch();
     pushStyle();
     
     // --- SOLID FILL swatch row ---
@@ -1442,7 +1480,7 @@ class SidebarPanel {
     fill(255);
     textAlign(CENTER, CENTER);
     uiText(10);
-    text("Wrap across connected shapes: " + (on ? "ON" : "OFF"), r[0] + r[2]/2, r[1] + r[3]/2);
+    text("Wrap the whole assembly: " + (on ? "ON" : "OFF"), r[0] + r[2]/2, r[1] + r[3]/2);
 
     String problem = wrapStackProblem(selectedShapeIdx);
     if (problem.length() > 0) {
@@ -1690,6 +1728,13 @@ class SidebarPanel {
         layoutSecondaryToggles();
         return true;
       }
+      for (int dir = -1; tabLengthRowShown() && dir <= 1; dir += 2) {
+        float[] r = tabStepRect(dir);
+        if (mouseX >= r[0] && mouseX <= r[0] + r[2] && mouseY >= r[1] && mouseY <= r[1] + r[3]) {
+          stepTabLength(dir);
+          return true;
+        }
+      }
       // TAB LENGTH preset buttons (5 / 10 / 15 mm) — must match drawTabLengthButtons()
       float tlBtnY = tabLengthRowY() + 18;
       float tlBtnH = 26;
@@ -1699,11 +1744,7 @@ class SidebarPanel {
         float bx = x + SIDEBAR_PADDING + i * (tlBtnW + tlGap);
         if (mouseX >= bx && mouseX <= bx + tlBtnW &&
             mouseY >= tlBtnY && mouseY <= tlBtnY + tlBtnH) {
-          tabDepth = TAB_LEN_PRESETS[i];
-          if (sTabDepth != null) sTabDepth.setValue(tabDepth);  // keep hidden slider in sync
-          setParams(false);
-          if (shapes != null && selectedShapeIdx < shapes.size()) saveGlobalsTo(shapes.get(selectedShapeIdx));
-          redraw();
+          setTabLength(TAB_LEN_PRESETS[i]);
           return true;
         }
       }
@@ -1912,6 +1953,10 @@ class SidebarPanel {
     if (activeMainTab != MAIN_TAB_TEXTURE) {
       return false;
     }
+
+    // Outside / Inside switch, and the Inside view (InnerTexture.pde)
+    if (handleTexSideSwitchClick()) return true;
+    if (innerTexShown()) return handleInnerTexClick();
     
     // Check texture sub-tab buttons
     for (SidebarButton btn : buttons) {

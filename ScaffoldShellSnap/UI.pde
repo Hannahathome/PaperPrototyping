@@ -55,6 +55,7 @@ Slider sWallThickness;
 
 // Inner shape controls (for donut lids)
 Toggle tEnableInnerShape;
+Toggle tClosedBottom;   // hollow: closed at the bottom (hollowClosedBottom)
 
 // Dimension display toggle
 Toggle tShowExtraDimensions;
@@ -136,6 +137,72 @@ final int[] TAB_LEN_PRESETS = {5, 10, 15};
 // Workshop mode hides the TAB LENGTH row and fixes every shape's tabs at this length.
 final float WORKSHOP_TAB_LEN = 10;
 boolean tabLengthRowShown() { return !workshopMode; }
+
+// The longest tab a wall of this height takes. A lid's tab hangs down inside the wall, so it
+// may run almost to the other lid; the tabs of the two lids may overlap on the way.
+final float TAB_END_CLEARANCE_MM = 1;
+float tabHeightLimitPx(float wallH_px) {
+  return max(wallH_px * 0.5, wallH_px - TAB_END_CLEARANCE_MM * MM_current);
+}
+
+// The tab asked for, and the shortest and longest tabs really cut, all px (setParams).
+float tabReq_px, tabShortest_px;
+
+// The tab on one side of the loaded shape: as long as asked, unless that side is too narrow
+// (half its width) or its wall too low. A strip tab and the lid tab it meets come out the same.
+float sideTabPx(float edgePx, float wallPx) {
+  return max(0, min(tabReq_px, min(edgePx * 0.5, tabHeightLimitPx(wallPx))));
+}
+
+// The same for a strip tab. The inner wall keeps the tab length it was given
+// (innerWallParamsBegin), which matches the tabs in the lid's hole.
+float stripSideTabPx(float edgePx, float wallPx) {
+  return innerWallTabsOffset ? tabDepth_px : sideTabPx(edgePx, wallPx);
+}
+
+// Height of panel i's wall, along its slant where the panels differ.
+float panelWallPx(int i) {
+  boolean perEdge = (perEdgeMode || cuboidMode) && edgeTop_px != null && edgeBot_px != null;
+  if (perEdge && edgeSlantH_px != null && edgeSlantH_px.length > 0) return edgeSlantH_px[i % edgeSlantH_px.length];
+  return cylinderH_px;
+}
+
+// A tab's neck, in proportion to the tab, as neckDepth is to the longest tab.
+float neckForTab(float tabPx, float neck) {
+  return tabDepth_px > 0 ? neck * tabPx / tabDepth_px : neck;
+}
+
+// The shortest tab the loaded shape is really cut with (mm): tabDepth, unless a side does
+// not fit it.
+float tabLengthCutMM() { return min(tabDepth, tabShortest_px / MM_current); }
+
+// Why tabs come out shorter than asked, or "" when they do not. Only the sides that do not fit
+// are cut; the others keep the length asked for.
+String tabLengthLimitText() {
+  float cut = tabLengthCutMM();
+  if (cut > tabDepth - 0.05) return "";
+  boolean some = tabDepth_px / MM_current > tabDepth - 0.05;
+  float wallH = cylinderH_px;
+  if ((perEdgeMode || cuboidMode) && edgeSlantH_px != null && edgeSlantH_px.length > 0) wallH = min(edgeSlantH_px);
+  boolean byHeight = abs(tabHeightLimitPx(wallH) / MM_current - cut) < 0.01;
+  if (some) return (byHeight ? "low sides" : "narrow sides") + " cut to " + nf(cut, 0, 1) + " mm";
+  return "cut at " + nf(cut, 0, 1) + " mm: " + (byHeight ? "shape too low" : "sides too narrow");
+}
+
+// One step up or down from the longest tab there is now, to a whole mm.
+void stepTabLength(int dir) {
+  float now = min(tabDepth, tabDepth_px / MM_current);
+  if (dir > 0 && now < tabDepth - 0.05) return;   // already as long as fits
+  setTabLength(constrain(dir > 0 ? floor(now + 0.001) + 1 : ceil(now - 0.001) - 1, 2, 50));
+}
+
+void setTabLength(float mm) {
+  tabDepth = mm;
+  if (sTabDepth != null) sTabDepth.setValue(tabDepth);  // keep hidden slider in sync
+  setParams(false);
+  if (shapes != null && selectedShapeIdx < shapes.size()) saveGlobalsTo(shapes.get(selectedShapeIdx));
+  redraw();
+}
 int tabLenRowH() { return tabLengthRowShown() ? TAB_LEN_ROW_H : 0; }
 
 // Puts every shape (and the live globals) on the workshop tab length.
@@ -681,6 +748,19 @@ void initShapeUI() {
 
   // Fit the fold-height slider to the shape's valid (shear-producing) range
   updateKreslingFoldHeightRange();
+
+  // Hollow shape closed at the bottom: a whole lid there instead of a ring (HollowSize.pde)
+  tClosedBottom = cp5__prism.addToggle("ui_closed_bottom")
+    .setPosition(x, y)
+    .setSize(22, 22)
+    .setLabel("CLOSED AT THE BOTTOM")
+    .setColorLabel(color(0))
+    .setValue(hollowClosedBottom ? 1 : 0);
+  tClosedBottom.getCaptionLabel()
+    .setFont(uiFont(15))
+    .align(ControlP5.LEFT, ControlP5.CENTER)
+    .setPaddingX(31);
+  tClosedBottom.setVisible(hollowMode);
 
   // Inner wall size: by wall thickness or by inner diameter (HollowSize.pde)
   tInnerByDiameter = cp5__prism.addToggle("ui_inner_by_diameter")
@@ -2026,7 +2106,7 @@ void updateSidebarControlsVisibility() {
   //
   // The stack is: enable, then the three numbers, then the two placement toggles. Numberbox
   // captions sit above their box (TOP_OUTSIDE), so each numeric row costs label + box.
-  boolean trackVisible = (activeTab == MAIN_TAB_TEXTURE && sidebar != null && sidebar.activeTextureTab == TEX_TAB_TRACKING);
+  boolean trackVisible = (activeTab == MAIN_TAB_TEXTURE && sidebar != null && sidebar.activeTextureTab == TEX_TAB_TRACKING && !innerTexShown());
   {
     float tx   = SIDEBAR_PADDING;
     float ty   = trackBaseY();
@@ -2397,6 +2477,12 @@ void controlEvent(ControlEvent e) {
   }
   
   // --- Inner Shape Events ---
+  if (e.isFrom(tClosedBottom)) {
+    hollowClosedBottom = tClosedBottom.getState();
+    if (shapes != null && selectedShapeIdx < shapes.size()) saveGlobalsTo(shapes.get(selectedShapeIdx));
+    redraw();
+    return;
+  }
   if (e.isFrom(tEnableInnerShape)) {
     enableInnerShape = tEnableInnerShape.getState();
     // Toggle visibility of inner shape sliders (only if in Shape tab and hollow mode is on)
@@ -2873,6 +2959,7 @@ void syncUIToSelectedShape() {
     if (tTopLid        != null) tTopLid.setValue(printTopLid ? 1 : 0);
     if (sWallThickness != null) sWallThickness.setValue(wallThickness);
     if (tEnableInnerShape != null) tEnableInnerShape.setValue(enableInnerShape ? 1 : 0);
+    if (tClosedBottom  != null) tClosedBottom.setValue(hollowClosedBottom ? 1 : 0);
     if (sInnerSides    != null) sInnerSides.setValue(nSidesInner);
     if (tInnerByDiameter != null) tInnerByDiameter.setValue(innerSizeByDiameter ? 1 : 0);
     if (sInnerDiameter != null) sInnerDiameter.setValue(innerDiameterMM);
@@ -3678,6 +3765,7 @@ void layoutSecondaryToggles() {
   int sliderRow = row + 16;
   if (sKreslingUnits    != null && sKreslingUnits.isVisible())    { sKreslingUnits.setPosition(col1X, y);    y += sliderRow; }
   if (sKreslingSegments != null && sKreslingSegments.isVisible()) { sKreslingSegments.setPosition(col1X, y); y += sliderRow; }
+  if (tClosedBottom     != null && tClosedBottom.isVisible())     { tClosedBottom.setPosition(col1X, y);     y += row + 4; }
   if (tInnerByDiameter  != null && tInnerByDiameter.isVisible())  { tInnerByDiameter.setPosition(col1X, y);  y += row + 4; }
   if (sInnerDiameter    != null && sInnerDiameter.isVisible())    { sInnerDiameter.setPosition(col1X, y);    y += sliderRow; }
   if (sWallThickness    != null && sWallThickness.isVisible())    { sWallThickness.setPosition(col1X, y);    y += sliderRow; }
@@ -3836,7 +3924,7 @@ void drawPerEdgeHUD() {
   rect(panelX, panelY, panelWidth, panelHeight);
 
   fill(0);
-  String headerText = "Per-edge editor (E toggle)";
+  String headerText = "Per-edge editor";
   text(headerText, panelX + padding, panelY + padding);
 
   int totalSides = max(3, nSides);
@@ -3848,11 +3936,13 @@ void drawPerEdgeHUD() {
     "Top mm: " + nf(currentTopEdgeLength, 1, 2) + "\n" +
     "Bot mm: " + nf(currentBottomEdgeLength, 1, 2) + "\n" +
     "Top perim: " + nf(topPerimeterMm(), 1, 2) + " mm\n" +
-    "Bot perim: " + nf(bottomPerimeterMm(), 1, 2) + " mm\n" +
-    "Keys: [ / ]  select\n" +
-    "T/t ±" + stepFine + " | B/b ±" + stepFine + "\n" +
-    "SHIFT+T/B = ±" + stepCoarse + "\n" +
-    "C copy top→bottom, A set-all, N normalize";
+    "Bot perim: " + nf(bottomPerimeterMm(), 1, 2) + " mm" +
+    (KEY_SHORTCUTS_ENABLED
+      ? "\nKeys: [ / ]  select\n" +
+        "T/t ±" + stepFine + " | B/b ±" + stepFine + "\n" +
+        "SHIFT+T/B = ±" + stepCoarse + "\n" +
+        "C copy top→bottom, A set-all, N normalize"
+      : "");
   text(info, panelX + padding, panelY + 28);
 
   popStyle();

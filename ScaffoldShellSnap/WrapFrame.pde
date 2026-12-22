@@ -39,11 +39,8 @@
 //
 // The top of the image lands on the top of the model: v = (1 - t) * img.height.
 //
-// Note this is the opposite of TEX_STRIP_BENT, which maps image row 0 onto the model's
-// BOTTOM rim (see drawTriangleStripTexture_Uniform, and the 3D twin in
-// drawTexturedPrismFaces which agrees with it). Strip mode is left alone - changing it
-// would flip every strip texture anyone has already cropped - but a new mode has no such
-// debt, and "up in the picture is up on the model" is what people expect.
+// Strip and per-panel images now take the same half turn (SIDE_TEXTURE_HALF_TURN in
+// textures_triangles.pde); they used to land with the image's top on the BOTTOM rim.
 //
 // Across, the image reads left to right when the model is seen from OUTSIDE, so text comes
 // out the right way round: u = (1 - s) * img.width. Both axes are reversed, and that is the
@@ -54,10 +51,14 @@
 //
 // SCOPE
 //
-// Uniform regular prisms and frustums only, matching lidFrameAvailable(). Hollow is
-// rejected because a donut lid has no centre and so never reaches t = 1; kresling because
-// the strip is sheared as a whole; per-edge and cuboid because their lids are not the
+// Uniform regular prisms and frustums only, matching lidFrameAvailable(); kresling is out
+// because the strip is sheared as a whole, per-edge and cuboid because their lids are not the
 // regular polygons the cap mesh walks. wrapFrameAvailable() refuses rather than mis-map.
+//
+// Hollow shapes are in. Only the OUTSIDE takes part: the outer wall and the lids. A donut lid
+// keeps a whole lid's t budget (rim to centre), so nothing about the wall or the rims changes
+// with the hole; the part of the picture that would fall in the hole is cut away with it
+// (drawWrapRing in textures_wrap.pde). The inner wall keeps its own texture (InnerTexture.pde).
 //
 // A stack of connected shapes can share one wrap: WrapChain.pde extends s and t across the
 // joints, and the functions below answer for the loaded shape's part of the chain.
@@ -74,7 +75,7 @@ PImage originalWrapImg = null;  // pre-crop original, for the cropper's Reset
 // ---------------------------------------------------------------------------
 
 boolean wrapFrameAvailable() {
-  return !perEdgeMode && !cuboidMode && !hollowMode && !kreslingMode && nSides >= 3;
+  return !perEdgeMode && !cuboidMode && !kreslingMode && nSides >= 3;
 }
 
 // True when wrap mode is selected AND able to draw. Every draw site tests this.
@@ -86,7 +87,6 @@ boolean wrapActive() {
 String wrapUnavailableReason() {
   if (perEdgeMode) return "Per-edge mode";
   if (cuboidMode)  return "Cuboid mode";
-  if (hollowMode)  return "Hollow mode";
   if (kreslingMode) return "Kresling folds";
   if (nSides < 3)  return "Needs 3+ sides";
   return "";

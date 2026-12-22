@@ -91,8 +91,9 @@ void drawTzFlapSlot(float startX, float startY,
       PVector pt = new PVector(offset*i+offset, mh*i + mh);
       PVector dt = new PVector(mtop, 0);
 
-      drawBottomTabContour(pb, db, tabDepth_px, tabInset_bot_px, arrowheadFlare_bot_px, neckDepth_px);
-      drawTopTabContour(pt, dt, tabDepth_px, tabInset_top_px, arrowheadFlare_top_px, neckDepth_px);
+      float tb = stripSideTabPx(bottomLen, cylinderH_px), tt = stripSideTabPx(topLen, cylinderH_px);
+      drawBottomTabContour(pb, db, tb, tabInset_bot_px, arrowheadFlare_bot_px, neckForTab(tb, neckDepth_px));
+      drawTopTabContour(pt, dt, tt, tabInset_top_px, arrowheadFlare_top_px, neckForTab(tt, neckDepth_px));
     }
 
     // 2) If there's another trapezoid to draw, set up the next transform
@@ -138,8 +139,9 @@ void drawTzTopFolds(float startX, float startY,
       PVector db = new PVector(mbottom, 0);
       PVector pt = new PVector(offset*i+offset, mh*i + mh);
       PVector dt = new PVector(mtop, 0);
-      drawBottomTabContour(pb, db, tabDepth_px, tabInset_bot_px, arrowheadFlare_bot_px, neckDepth_px);
-      drawTopTabContour(pt, dt, tabDepth_px, tabInset_top_px, arrowheadFlare_top_px, neckDepth_px);
+      float tb = stripSideTabPx(bottomLen, cylinderH_px), tt = stripSideTabPx(topLen, cylinderH_px);
+      drawBottomTabContour(pb, db, tb, tabInset_bot_px, arrowheadFlare_bot_px, neckForTab(tb, neckDepth_px));
+      drawTopTabContour(pt, dt, tt, tabInset_top_px, arrowheadFlare_top_px, neckForTab(tt, neckDepth_px));
       if (count==0) {
         pushMatrix();
         //stroke(255, 0, 0);
@@ -195,8 +197,9 @@ void drawTzTopFolds_Range(float startX, float startY,
       PVector db = new PVector(mbottom, 0);
       PVector pt = new PVector(offset*i+offset, mh*i + mh);
       PVector dt = new PVector(mtop, 0);
-      drawBottomTabContour(pb, db, tabDepth_px, tabInset_bot_px, arrowheadFlare_bot_px, neckDepth_px);
-      drawTopTabContour(pt, dt, tabDepth_px, tabInset_top_px, arrowheadFlare_top_px, neckDepth_px);
+      float tb = stripSideTabPx(bottomLen, cylinderH_px), tt = stripSideTabPx(topLen, cylinderH_px);
+      drawBottomTabContour(pb, db, tb, tabInset_bot_px, arrowheadFlare_bot_px, neckForTab(tb, neckDepth_px));
+      drawTopTabContour(pt, dt, tt, tabInset_top_px, arrowheadFlare_top_px, neckForTab(tt, neckDepth_px));
       if (count == 0 && leftFlap) {
         pushMatrix();
         drawLeftSlantFlap(pb, pt, flapDepth_px, flapTaper_px, tabInset_h_px);
@@ -466,10 +469,11 @@ void drawTessellatedTrapezoid(float xBL, float yBL, float xBR, float yBR,
       float y11 = bilerp(yBL, yBR, yTL, yTR, u1, v1);
       
       // UV coordinates map linearly to image
-      float uvX0 = u0 * img.width;
-      float uvX1 = u1 * img.width;
-      float uvY0 = v0 * img.height;
-      float uvY1 = v1 * img.height;
+      // Half turn: the image's top on the top rim (SIDE_TEXTURE_HALF_TURN)
+      float uvX0 = (1 - u0) * img.width;
+      float uvX1 = (1 - u1) * img.width;
+      float uvY0 = (1 - v0) * img.height;
+      float uvY1 = (1 - v1) * img.height;
       
       // Draw two triangles for this grid cell
       // Alternate diagonal direction (checkerboard) to prevent diagonal seams
@@ -979,27 +983,9 @@ void drawPrismWireframe(PGraphics pg) {
     }
   }
   
-  // Draw inner walls if in hollow mode
-  if (hollowMode && topVertsInner != null && botVertsInner != null) {
-    if (!wireframeMode) {
-      if (sideTextureMode != TEX_NONE) {
-        drawTexturedPrismFaces(pg, topVertsInner, botVertsInner, true);  // true = inner wall (darker)
-      } else {
-        // Draw solid gray faces (inner, darker)
-        pg.noStroke();
-        pg.fill(120);  // Darker gray for inner wall
-        for (int i = 0; i < topVertsInner.length; i++) {
-          int next = (i + 1) % topVertsInner.length;
-          pg.beginShape();
-          // Note: reverse winding order for inner wall (faces outward)
-          pg.vertex(botVertsInner[i].x, botVertsInner[i].y, botVertsInner[i].z);
-          pg.vertex(topVertsInner[i].x, topVertsInner[i].y, topVertsInner[i].z);
-          pg.vertex(topVertsInner[next].x, topVertsInner[next].y, topVertsInner[next].z);
-          pg.vertex(botVertsInner[next].x, botVertsInner[next].y, botVertsInner[next].z);
-          pg.endShape(CLOSE);
-        }
-      }
-    }
+  // Draw inner walls if in hollow mode: their own fill and texture (InnerTexture.pde)
+  if (hollowMode && topVertsInner != null && botVertsInner != null && !wireframeMode) {
+    drawInnerWall3D(pg, topVertsInner, botVertsInner);
   }
   
   // Draw top lid (donut shape if hollow)
@@ -1052,7 +1038,7 @@ void drawPrismWireframe(PGraphics pg) {
   if (wrapActive() && sidebar != null && sidebar.bottomLidEnabled) {
     drawWrapCap3D(pg, botVerts, false);
   } else if (sidebar != null && sidebar.bottomLidEnabled && lidImgBot != null) {
-    if (hollowMode && botVertsInner != null) {
+    if (lidIsRing(false) && botVertsInner != null) {
       drawTexturedLidDonut(pg, botVerts, botVertsInner, lidImgBot, true);
     } else {
       drawTexturedLid(pg, botVerts, lidImgBot, true);  // true = flip texture
@@ -1060,7 +1046,7 @@ void drawPrismWireframe(PGraphics pg) {
   } else {
     pg.fill(fillColorEnabled ? shapeColor : color(200));
     pg.noStroke();
-    if (hollowMode && botVertsInner != null) {
+    if (lidIsRing(false) && botVertsInner != null) {
       // Draw donut bottom cap (reverse winding)
       if (botVerts.length == botVertsInner.length) {
         // Same vertex count - use quad strips
@@ -1214,18 +1200,21 @@ void drawTexturedPrismFaces(PGraphics pg, PVector[] topVerts, PVector[] botVerts
       pg.beginShape();
       pg.texture(panelTexture);
       
+      // Half turn, as on the sheet (SIDE_TEXTURE_HALF_TURN): the image's top row (v 0) on
+      // the top rim, its columns from the right.
+      float uA = 1 - u0, uB = 1 - u1;
       if (isInnerWall) {
         // Inner wall: reverse winding order (faces inward)
-        pg.vertex(botVerts[i].x, botVerts[i].y, botVerts[i].z, u0, 0);
-        pg.vertex(topVerts[i].x, topVerts[i].y, topVerts[i].z, u0, 1);
-        pg.vertex(topVerts[next].x, topVerts[next].y, topVerts[next].z, u1, 1);
-        pg.vertex(botVerts[next].x, botVerts[next].y, botVerts[next].z, u1, 0);
+        pg.vertex(botVerts[i].x, botVerts[i].y, botVerts[i].z, uA, 1);
+        pg.vertex(topVerts[i].x, topVerts[i].y, topVerts[i].z, uA, 0);
+        pg.vertex(topVerts[next].x, topVerts[next].y, topVerts[next].z, uB, 0);
+        pg.vertex(botVerts[next].x, botVerts[next].y, botVerts[next].z, uB, 1);
       } else {
         // Outer wall: normal winding order (faces outward)
-        pg.vertex(botVerts[i].x, botVerts[i].y, botVerts[i].z, u0, 0);
-        pg.vertex(botVerts[next].x, botVerts[next].y, botVerts[next].z, u1, 0);
-        pg.vertex(topVerts[next].x, topVerts[next].y, topVerts[next].z, u1, 1);
-        pg.vertex(topVerts[i].x, topVerts[i].y, topVerts[i].z, u0, 1);
+        pg.vertex(botVerts[i].x, botVerts[i].y, botVerts[i].z, uA, 1);
+        pg.vertex(botVerts[next].x, botVerts[next].y, botVerts[next].z, uB, 1);
+        pg.vertex(topVerts[next].x, topVerts[next].y, topVerts[next].z, uB, 0);
+        pg.vertex(topVerts[i].x, topVerts[i].y, topVerts[i].z, uA, 0);
       }
       
       pg.endShape(CLOSE);
@@ -1596,10 +1585,6 @@ void drawTrapezoidsHollow(float startX, float startY, float topLen, float bottom
     return;
   }
   
-  // Inner dimensions, by wall thickness or inner diameter (HollowSize.pde)
-  int nInner = innerSideCount();
-  float topLenInner = innerEdgePx(true), bottomLenInner = innerEdgePx(false);
-  
   // === OUTER WALL ===
   pushStyle();
   fill(0);
@@ -1614,78 +1599,8 @@ void drawTrapezoidsHollow(float startX, float startY, float topLen, float bottom
   pushMatrix();
   drawTrapezoids(startX, startY, topLen, bottomLen, h, m, n, showMesh);
   popMatrix();
-  
 
-  
-  // === INNER WALL ===
-  // Calculate spacing for inner wall (place it below outer wall)
-  float innerWallX = startX + uiInnerWallOffsetX * MM_current;
-  float innerWallY = startY + innerWallTopPx(false) + uiInnerWallOffsetY * MM_current;
-  
-  pushStyle();
-  fill(0);
-  textAlign(LEFT, TOP);
-  textSize(14);
-  text("INNER WALL", innerWallX, innerWallY - 20);
-  popStyle();
-  
-  // Calculate custom parameters for inner wall
-  // Tab inset = 1/4 of panel width (gives tab width = 1/2 panel width)
-  float innerTabInset_bot = bottomLenInner / 4.0;
-  float innerTabInset_top = topLenInner / 4.0;
-  float innerArrowheadFlare_bot = innerTabInset_bot / 3.0;  // arrowheadFlare = tabInset / 3
-  float innerArrowheadFlare_top = innerTabInset_top / 3.0;
-  
-  // Tab depth: 10mm, unless the inner polygon or the wall gap is too small for it
-  // (innerTabDepthPx in api.pde; the donut lid uses the same).
-  float innerTabDepth = innerTabDepthPx(regularApothem(min(topLenInner, bottomLenInner), nInner));
-  
-  // Scale neck depth proportionally
-  float scaleRatio = innerTabDepth / tabDepth_px;
-  float innerNeckDepth = neckDepth_px * scaleRatio;
-  
-  // Calculate fold line position (at wall thickness)
-  float foldLineDepth = wallThickness_px;
-  
-  // Flap depth: space on each side not covered by lid tab
-  float lidTabWidth = bottomLenInner - 2 * innerTabInset_bot;
-  float innerFlapDepth = (bottomLenInner - lidTabWidth) / 2.0;
-  
-  // Temporarily save and replace global parameters
-  float savedFlapDepth = flapDepth_px;
-  float savedTabInset_bot = tabInset_bot_px;
-  float savedTabInset_top = tabInset_top_px;
-  float savedArrowheadFlare_bot = arrowheadFlare_bot_px;
-  float savedArrowheadFlare_top = arrowheadFlare_top_px;
-  float savedTabDepth = tabDepth_px;
-  float savedNeckDepth = neckDepth_px;
-  
-  flapDepth_px = innerFlapDepth;
-  tabInset_bot_px = innerTabInset_bot;
-  tabInset_top_px = innerTabInset_top;
-  arrowheadFlare_bot_px = innerArrowheadFlare_bot;
-  arrowheadFlare_top_px = innerArrowheadFlare_top;
-  tabDepth_px = innerTabDepth;
-  neckDepth_px = innerNeckDepth;
-  
-  innerWallTabsOffset = true;
-
-  // Draw inner wall panels and all features using standard functions
-  pushMatrix();
-  drawTrapezoids(innerWallX, innerWallY, topLenInner, bottomLenInner, h, m, nInner, showMesh);
-  drawTzFoldlines(innerWallX, innerWallY, topLenInner, bottomLenInner, h, m, nInner);
-  drawTzTopFolds(innerWallX, innerWallY, topLenInner, bottomLenInner, h, m, nInner);
-  popMatrix();
-
-  // Restore original parameters
-  innerWallTabsOffset = false;
-  flapDepth_px = savedFlapDepth;
-  tabInset_bot_px = savedTabInset_bot;
-  tabInset_top_px = savedTabInset_top;
-  arrowheadFlare_bot_px = savedArrowheadFlare_bot;
-  arrowheadFlare_top_px = savedArrowheadFlare_top;
-  tabDepth_px = savedTabDepth;
-  neckDepth_px = savedNeckDepth;
+  drawInnerWall(showMesh);   // InnerWall.pde
 }
 
 // ---------------------------------------------------------------------------

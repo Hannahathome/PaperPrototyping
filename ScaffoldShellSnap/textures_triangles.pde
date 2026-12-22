@@ -54,8 +54,8 @@ void drawTriangleStripTexture_PerEdge(PGraphics pg, PImage img) {
 
   // For each column, draw tessellated trapezoid
   for (int i = 0; i < n; i++) {
-    float u0px = uAcc * uScale;
-    float u1px = (uAcc + wAvg[i]) * uScale;
+    float u0px = img.width - uAcc * uScale;               // half turn: see SIDE_TEXTURE_HALF_TURN
+    float u1px = img.width - (uAcc + wAvg[i]) * uScale;
     
     // Column corners in local frame
     // The panel exactly as without bleed; the bleed is its own strip (TextureBleed.pde).
@@ -94,8 +94,8 @@ void drawTriangleStripTexture_PerEdge(PGraphics pg, PImage img) {
         // UV coordinates (continuous across strip)
         float uvX0 = lerp(u0px, u1px, localU0);
         float uvX1 = lerp(u0px, u1px, localU1);
-        float uvY0 = v0 * img.height;
-        float uvY1 = v1 * img.height;
+        float uvY0 = (1 - v0) * img.height;
+        float uvY1 = (1 - v1) * img.height;
         
         // Two triangles
         pg.vertex(p00.x, p00.y, uvX0, uvY0);
@@ -111,7 +111,7 @@ void drawTriangleStripTexture_PerEdge(PGraphics pg, PImage img) {
     pg.endShape();
     // Bleed past the cut edges only: top, bottom, and the strip's two ends.
     drawPanelBleed(pg, img, T, xBL, yBL, xBR, yBR, xTL, yTL, xTR, yTR,
-                   u0px, u1px, 0, img.height,
+                   u0px, u1px, img.height, 0,
                    i == 0, i == n - 1, true, true);
 
     // Advance transform to next column frame
@@ -131,8 +131,16 @@ void drawTriangleStripTexture_PerEdge(PGraphics pg, PImage img) {
 // in the band between the two rims instead, and hands it in DESCENDING (vFrom > vTo)
 // because the strip's own row 0 is the model's bottom edge while the wrap puts the top of
 // the image on the top of the model. See WrapFrame.pde, IMAGE ORIENTATION.
+// SIDE_TEXTURE_HALF_TURN
+//
+// The strip is laid out with the model's BOTTOM rim along its top edge on the page. An image
+// put on it the right way up on the page therefore came out upside down on the folded model.
+// Strip and per-panel images are now put on the sheet turned half round: the top of the image
+// lands on the top rim, and seen from outside it reads left to right, as wrap mode already
+// did (WrapFrame.pde). A half turn and not a flip, so nothing is mirrored. The 3D view takes
+// the same turn (drawTexturedPrismFaces, drawInnerWall3D).
 void drawTriangleStripTexture_Uniform(PGraphics pg, PImage img) {
-  drawTriangleStripTexture_Uniform(pg, img, 0, 1);
+  drawTriangleStripTexture_Uniform(pg, img, 1, 0);   // half turn: see SIDE_TEXTURE_HALF_TURN
 }
 
 void drawTriangleStripTexture_Uniform(PGraphics pg, PImage img, float vFrom, float vTo) {
@@ -163,8 +171,8 @@ void drawTriangleStripTexture_Uniform(PGraphics pg, PImage img, float vFrom, flo
 
   // For each column, draw tessellated trapezoid
   for (int i = 0; i < n; i++) {
-    float u0px = uAcc * uScale;
-    float u1px = (uAcc + wAvg) * uScale;
+    float u0px = img.width - uAcc * uScale;               // half turn: see SIDE_TEXTURE_HALF_TURN
+    float u1px = img.width - (uAcc + wAvg) * uScale;
     
     // Column corners in local frame
     // The panel exactly as without bleed; the bleed is its own strip (TextureBleed.pde).
@@ -283,8 +291,8 @@ void drawTriangleStripTexture_PerEdge_Range(PGraphics pg, PImage img, int panelS
 
   // Draw panels [panelStart..panelEnd)
   for (int i = panelStart; i < panelEnd && i < n; i++) {
-    float u0px = uAcc * uScale;
-    float u1px = (uAcc + wAvg[i]) * uScale;
+    float u0px = img.width - uAcc * uScale;               // half turn: see SIDE_TEXTURE_HALF_TURN
+    float u1px = img.width - (uAcc + wAvg[i]) * uScale;
 
     // The panel exactly as without bleed; the bleed is its own strip (TextureBleed.pde).
     float xBL = 0, yBL = 0;
@@ -317,8 +325,8 @@ void drawTriangleStripTexture_PerEdge_Range(PGraphics pg, PImage img, int panelS
 
         float uvX0 = lerp(u0px, u1px, localU0);
         float uvX1 = lerp(u0px, u1px, localU1);
-        float uvY0 = v0 * img.height;
-        float uvY1 = v1 * img.height;
+        float uvY0 = (1 - v0) * img.height;
+        float uvY1 = (1 - v1) * img.height;
 
         pg.vertex(p00.x, p00.y, uvX0, uvY0);
         pg.vertex(p10.x, p10.y, uvX1, uvY0);
@@ -332,7 +340,7 @@ void drawTriangleStripTexture_PerEdge_Range(PGraphics pg, PImage img, int panelS
     pg.endShape();
     // Bleed past the cut edges only: top, bottom, and the strip's two ends.
     drawPanelBleed(pg, img, T, xBL, yBL, xBR, yBR, xTL, yTL, xTR, yTR,
-                   u0px, u1px, 0, img.height,
+                   u0px, u1px, img.height, 0,
                    i == panelStart, i == min(panelEnd, n) - 1, true, true);
 
     if (i < n - 1) {
@@ -346,7 +354,7 @@ void drawTriangleStripTexture_PerEdge_Range(PGraphics pg, PImage img, int panelS
 
 // -------- RANGE: UNIFORM triangle strip (panels [panelStart..panelEnd)) ----------
 void drawTriangleStripTexture_Uniform_Range(PGraphics pg, PImage img, int panelStart, int panelEnd) {
-  drawTriangleStripTexture_Uniform_Range(pg, img, panelStart, panelEnd, 0, 1);
+  drawTriangleStripTexture_Uniform_Range(pg, img, panelStart, panelEnd, 1, 0);   // half turn
 }
 
 // vFrom / vTo as in drawTriangleStripTexture_Uniform above.
@@ -390,8 +398,10 @@ void drawTriangleStripTexture_Uniform_Range(PGraphics pg, PImage img, int panelS
 
   // Draw panels [panelStart..panelEnd)
   for (int i = panelStart; i < panelEnd && i < totalN; i++) {
-    float u0px = (sLeft != null) ? sLeft[i] * img.width : uAcc * uScale;
-    float u1px = (sRight != null) ? sRight[i] * img.width : (uAcc + wAvg) * uScale;
+    // The strip's own walk runs from the image's right edge: the half turn (see
+    // SIDE_TEXTURE_HALF_TURN). Wrap mode hands in its own columns.
+    float u0px = (sLeft != null) ? sLeft[i] * img.width : img.width - uAcc * uScale;
+    float u1px = (sRight != null) ? sRight[i] * img.width : img.width - (uAcc + wAvg) * uScale;
 
     // The panel exactly as without bleed; the bleed is its own strip (TextureBleed.pde).
     float xBL = 0, yBL = 0;

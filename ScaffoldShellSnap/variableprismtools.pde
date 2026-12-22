@@ -51,7 +51,8 @@ void drawPolygonLidVar_Legacy(float[] sidePx, float neckDepth, float tabInset, f
     PVector D = new PVector(L, 0);
 
     // dashed fold
-    drawBottomTabContour(P, D, tabDepth_px, localInset, arrowFlare, neckDepth);
+    float lt = sideTabPx(s, panelWallPx(i));   // this side's tab only
+    drawBottomTabContour(P, D, lt, localInset, arrowFlare, neckForTab(lt, neckDepth));
     popMatrix();
     ang += theta;
   }
@@ -187,7 +188,9 @@ void drawTrapezoidsPerEdge(float startX, float startY, float[] topLensPx, float[
 
     float localInsetTop = TAB_INSET_RATIO * wTop;
     float localInsetBot = TAB_INSET_RATIO * wBot;
-    float localTabDepth = min(tabDepth_px, 0.5f * min(wTop, wBot));
+    // Each side's tab on its own (sideTabPx); the inner wall keeps its old rule
+    float localTabTop = innerWallTabsOffset ? min(tabDepth_px, 0.5f * min(wTop, wBot)) : sideTabPx(wTop, panelWallPx(edgeIdx));
+    float localTabBot = innerWallTabsOffset ? min(tabDepth_px, 0.5f * min(wTop, wBot)) : sideTabPx(wBot, panelWallPx(edgeIdx));
 
     // Bewaar outer contour (onder/ boven) van het paneel
     PVector pb0=null, db0=null;   // onderste linker hoek + onder vector
@@ -214,8 +217,8 @@ void drawTrapezoidsPerEdge(float startX, float startY, float[] topLensPx, float[
 
       // Alleen tabs per segment:
       if (drawTabs) {
-        drawBottomTabContour(pb, db, localTabDepth, localInsetBot, arrowheadFlare_bot_px, neckDepth_px);
-        drawTopTabContour   (pt, dt, localTabDepth, localInsetTop, arrowheadFlare_top_px, neckDepth_px);
+        drawBottomTabContour(pb, db, localTabBot, localInsetBot, arrowheadFlare_bot_px, neckForTab(localTabBot, neckDepth_px));
+        drawTopTabContour   (pt, dt, localTabTop, localInsetTop, arrowheadFlare_top_px, neckForTab(localTabTop, neckDepth_px));
       }
     }
 
@@ -284,7 +287,9 @@ void drawTrapezoidsPerEdge_Range(float startX, float startY, float[] topLensPx, 
 
     float localInsetTop = TAB_INSET_RATIO * wTop;
     float localInsetBot = TAB_INSET_RATIO * wBot;
-    float localTabDepth = min(tabDepth_px, 0.5f * min(wTop, wBot));
+    // Each side's tab on its own (sideTabPx); the inner wall keeps its old rule
+    float localTabTop = innerWallTabsOffset ? min(tabDepth_px, 0.5f * min(wTop, wBot)) : sideTabPx(wTop, panelWallPx(edgeIdx));
+    float localTabBot = innerWallTabsOffset ? min(tabDepth_px, 0.5f * min(wTop, wBot)) : sideTabPx(wBot, panelWallPx(edgeIdx));
 
     PVector pb0=null, db0=null;
     PVector ptL=null, dtL=null;
@@ -303,8 +308,8 @@ void drawTrapezoidsPerEdge_Range(float startX, float startY, float[] topLensPx, 
       if (i == m-1) { ptL = pt.copy(); dtL = dt.copy(); }
 
       if (drawTabs) {
-        drawBottomTabContour(pb, db, localTabDepth, localInsetBot, arrowheadFlare_bot_px, neckDepth_px);
-        drawTopTabContour   (pt, dt, localTabDepth, localInsetTop, arrowheadFlare_top_px, neckDepth_px);
+        drawBottomTabContour(pb, db, localTabBot, localInsetBot, arrowheadFlare_bot_px, neckForTab(localTabBot, neckDepth_px));
+        drawTopTabContour   (pt, dt, localTabTop, localInsetTop, arrowheadFlare_top_px, neckForTab(localTabTop, neckDepth_px));
       }
     }
 
@@ -503,7 +508,8 @@ void drawPolygonLidVar(float[] sidePx, float neckDepth, float tabInset, float ar
     float localInset = min(tabInset, TAB_INSET_RATIO * s);
 
     // Tab + dashed fold in chordframe
-    drawTabOnChord(p0, p1, tabDepth_px, localInset, arrowFlare, neckDepth);
+    float lt = sideTabPx(s, panelWallPx(i));   // this side's tab only
+    drawTabOnChord(p0, p1, lt, localInset, arrowFlare, neckForTab(lt, neckDepth));
 
     // Optioneel: chord zelf
     line(p0.x, p0.y, p1.x, p1.y);
@@ -764,89 +770,7 @@ void drawTrapezoidsPerEdgeHollow(float startX, float startY, float[] edgeTop_px,
   drawTrapezoidsPerEdge(startX, startY, edgeTop_px, edgeBot_px, hPx, m, drawTabs);
   popMatrix();
   
-  // === INNER WALL ===
-  // Calculate spacing for inner wall
-  float innerWallX = startX + uiInnerWallOffsetX * MM_current;
-  float innerWallY = startY + innerWallTopPx(true) + uiInnerWallOffsetY * MM_current;
-  
-  pushStyle();
-  fill(0);
-  textAlign(LEFT, TOP);
-  textSize(14);
-  text("INNER WALL", innerWallX, innerWallY - 20);
-  popStyle();
-  
-  // Calculate custom parameters for inner wall  
-  // All tab dimensions must match lid tab scaling
-  // Lid inner tabs use: tabInset = (sideLength / 4) * 0.9
-  // For variable polygons, use averages of inner edges
-  float avgBottomInner = 0;
-  float avgTopInner = 0;
-  for (int i = 0; i < edgeBotInner.length; i++) {
-    avgBottomInner += edgeBotInner[i];
-  }
-  for (int i = 0; i < edgeTopInner.length; i++) {
-    avgTopInner += edgeTopInner[i];
-  }
-  avgBottomInner /= edgeBotInner.length;
-  avgTopInner /= edgeTopInner.length;
-  
-  // Tab inset = 1/4 of panel width (gives tab width = 1/2 panel width)
-  float innerTabInset_bot = avgBottomInner / 4.0;
-  float innerTabInset_top = avgTopInner / 4.0;
-  float innerArrowheadFlare_bot = innerTabInset_bot / 3.0;  // arrowheadFlare = tabInset / 3
-  float innerArrowheadFlare_top = innerTabInset_top / 3.0;
-  
-  // Tab depth: 10mm, unless the inner polygon or the wall gap is too small for it
-  // (innerTabDepthPx in api.pde; the donut lid uses the same).
-  float innerTabDepth = innerTabDepthPx(min(minApothemForChords(edgeTopInner),
-                                            minApothemForChords(edgeBotInner)));
-  
-  // Scale neck depth proportionally
-  float scaleRatio = innerTabDepth / tabDepth_px;
-  float innerNeckDepth = neckDepth_px * scaleRatio;
-  
-  // Calculate fold line position (at wall thickness)
-  float foldLineDepth = wallThickness_px;
-  
-  // Flap depth: space on each side not covered by lid tab
-  float lidTabWidth = avgBottomInner - 2 * innerTabInset_bot;
-  float innerFlapDepth = (avgBottomInner - lidTabWidth) / 2.0;
-  
-  // Temporarily save and replace global parameters
-  float savedFlapDepth = flapDepth_px;
-  float savedTabInset_bot = tabInset_bot_px;
-  float savedTabInset_top = tabInset_top_px;
-  float savedArrowheadFlare_bot = arrowheadFlare_bot_px;
-  float savedArrowheadFlare_top = arrowheadFlare_top_px;
-  float savedTabDepth = tabDepth_px;
-  float savedNeckDepth = neckDepth_px;
-  
-  flapDepth_px = innerFlapDepth;
-  tabInset_bot_px = innerTabInset_bot;
-  tabInset_top_px = innerTabInset_top;
-  arrowheadFlare_bot_px = innerArrowheadFlare_bot;
-  arrowheadFlare_top_px = innerArrowheadFlare_top;
-  tabDepth_px = innerTabDepth;
-  neckDepth_px = innerNeckDepth;
-  
-  innerWallTabsOffset = true;
-
-  // Draw inner wall panels and all features using standard functions
-  pushMatrix();
-  drawTrapezoidsPerEdge(innerWallX, innerWallY, edgeTopInner, edgeBotInner, hPx, m, drawTabs);
-  drawTzFoldlinesPerEdge(innerWallX, innerWallY, edgeTopInner, edgeBotInner, hPx, m);
-  popMatrix();
-
-  // Restore original parameters
-  innerWallTabsOffset = false;
-  flapDepth_px = savedFlapDepth;
-  tabInset_bot_px = savedTabInset_bot;
-  tabInset_top_px = savedTabInset_top;
-  arrowheadFlare_bot_px = savedArrowheadFlare_bot;
-  arrowheadFlare_top_px = savedArrowheadFlare_top;
-  tabDepth_px = savedTabDepth;
-  neckDepth_px = savedNeckDepth;
+  drawInnerWall(false);   // InnerWall.pde
 }
 
 // ---------------------------------------------------------------------------

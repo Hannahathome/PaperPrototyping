@@ -246,12 +246,13 @@ boolean printTopLid = true;
 float wallThickness = 5.0;                     // Gap between inner and outer walls (mm), unless innerSizeByDiameter (HollowSize.pde)
 boolean showInnerWall = true;                  // Toggle to show/hide inner wall in preview
 float wallThickness_px;                        // The gap in use, in pixels (hollowWallMM)
-boolean innerWallTabsOffset = false;           // Set while drawing the inner wall: top/bottom tabs move to the other half of each edge
+boolean innerWallTabsOffset = false;           // Set while drawing the inner wall: its tabs keep the inner wall's own length
 
 // ==================== INNER SHAPE PARAMETERS (for donut lids) ====================
 int nSidesInner = 4;                           // Number of sides for inner polygon (default same as outer)
 float innerShapeRotation = 0.0;                // Inner polygon rotation in degrees (0-360)
 boolean enableInnerShape = false;              // Enable different inner shape (only in hollow mode)
+boolean hollowClosedBottom = false;            // hollow: the bottom gets a whole lid, no hole (HollowSize.pde)
 
 // ==================== 3D VIEW PARAMETERS ====================
 boolean view3DMode = false;                    // false=2D pattern, true=3D preview
@@ -391,21 +392,23 @@ void setParams(boolean cut) {
   flapDepth_px = min(flapDepth_px, cellTopL_px * 0.5, cellBaseL_px * 0.5);
   flapTaper_px = flapTaper*MM_I;    // Taper for basic flaps
   if (flapTaper_px>cylinderH_px*.33) flapTaper_px = cylinderH_px*0.33;
-  tabDepth_px = tabDepth*MM_I; // How far the tabs stick out
-  // Clamp to 50% of shortest uniform side and 50% of panel height
-  tabDepth_px = min(tabDepth_px, min(cellTopL_px * 0.5, cellBaseL_px * 0.5));
-  tabDepth_px = min(tabDepth_px, cylinderH_px * 0.5);
-  // In per-edge or cuboid mode, also clamp to 50% of shortest edge
+  // How far the tabs stick out. Each side's tab is as long as asked unless that side is too
+  // narrow or its wall too low (sideTabPx, UI.pde); only that side's tab is cut. tabDepth_px
+  // is the longest tab, which the layout makes room for; tabShortest_px the shortest.
+  tabReq_px = tabDepth*MM_I;
   if ((perEdgeMode || cuboidMode) && edgeTop_px != null && edgeBot_px != null) {
-    for (int i = 0; i < edgeTop_px.length; i++) {
-      tabDepth_px = min(tabDepth_px, edgeTop_px[i] * 0.5, edgeBot_px[i] * 0.5);
+    tabDepth_px = 0;
+    tabShortest_px = Float.MAX_VALUE;
+    for (int i = 0; i < min(edgeTop_px.length, edgeBot_px.length); i++) {
+      float t = sideTabPx(edgeTop_px[i], panelWallPx(i)), b = sideTabPx(edgeBot_px[i], panelWallPx(i));
+      tabDepth_px = max(tabDepth_px, max(t, b));
+      tabShortest_px = min(tabShortest_px, min(t, b));
     }
-    // Also clamp to 50% of shortest panel slant height
-    if (edgeSlantH_px != null) {
-      for (int i = 0; i < edgeSlantH_px.length; i++) {
-        tabDepth_px = min(tabDepth_px, edgeSlantH_px[i] * 0.5);
-      }
-    }
+    if (tabShortest_px == Float.MAX_VALUE) tabShortest_px = tabDepth_px;
+  } else {
+    float t = sideTabPx(cellTopL_px, cylinderH_px), b = sideTabPx(cellBaseL_px, cylinderH_px);
+    tabDepth_px = max(t, b);
+    tabShortest_px = min(t, b);
   }
   tabInset_h_px = cylinderH_px/4.; // Inset from the edge corners for the tabs/slots
   tabInset_top_px = cellTopL_px/4.; // Inset from the edge corners for the tabs/slots

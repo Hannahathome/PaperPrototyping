@@ -28,6 +28,7 @@ class ShapeSpec {
   float uiTopLidOffsetX, uiTopLidOffsetY, uiTopLidRotation;
   float uiBotLidOffsetX, uiBotLidOffsetY, uiBotLidRotation;
   float uiInnerWallOffsetX, uiInnerWallOffsetY;
+  float uiInnerHalf2OffsetX, uiInnerHalf2OffsetY;
 
   // --- Modes ---
   boolean splitStrip;
@@ -38,6 +39,7 @@ class ShapeSpec {
   boolean printBotLid, printTopLid;  // false = that lid is left off the template
   float wallThickness;
   boolean enableInnerShape;
+  boolean hollowClosedBottom;     // hollow: closed at the bottom (a whole lid there, no hole)
   int nSidesInner;
   float innerShapeRotation;
   boolean innerSizeByDiameter;   // hollow: size set by innerDiameterMM, not wallThickness
@@ -75,6 +77,11 @@ class ShapeSpec {
   // --- Solid fill color ---
   color shapeColor;      // fill color for sides + lids (when no texture)
   boolean fillColorEnabled; // whether solid fill is active
+
+  // --- Inner wall fill and texture (InnerTexture.pde) ---
+  // Not copied by saveGlobalsTo(): the global innerTex is this same object, so it is
+  // always up to date, and a new shape starts with its own.
+  InnerTex innerTex = new InnerTex();
 
   // --- Placement ---
   int nRep;
@@ -141,6 +148,7 @@ class ShapeSpec {
     uiTopLidOffsetX  = 0; uiTopLidOffsetY  = 0; uiTopLidRotation = 0;
     uiBotLidOffsetX  = 0; uiBotLidOffsetY  = 0; uiBotLidRotation = 0;
     uiInnerWallOffsetX = 0; uiInnerWallOffsetY = 0;
+    uiInnerHalf2OffsetX = 0; uiInnerHalf2OffsetY = 0;
 
     splitStrip        = false;
     uiSplitHalf1OffsetX = 0; uiSplitHalf1OffsetY = 0; uiSplitHalf1Rotation = 0;
@@ -151,6 +159,7 @@ class ShapeSpec {
     printTopLid       = true;
     wallThickness     = 5.0;
     enableInnerShape  = false;
+    hollowClosedBottom = false;
     nSidesInner       = 4;
     innerSizeByDiameter = false;
     innerDiameterMM   = 20;
@@ -247,6 +256,8 @@ void saveGlobalsTo(ShapeSpec s) {
   s.uiBotLidRotation  = uiBotLidRotation;
   s.uiInnerWallOffsetX = uiInnerWallOffsetX;
   s.uiInnerWallOffsetY = uiInnerWallOffsetY;
+  s.uiInnerHalf2OffsetX = uiInnerHalf2OffsetX;
+  s.uiInnerHalf2OffsetY = uiInnerHalf2OffsetY;
 
   // Modes
   s.splitStrip       = splitStrip;
@@ -262,6 +273,7 @@ void saveGlobalsTo(ShapeSpec s) {
   s.printTopLid      = printTopLid;
   s.wallThickness    = wallThickness;
   s.enableInnerShape = enableInnerShape;
+  s.hollowClosedBottom = hollowClosedBottom;
   s.nSidesInner      = nSidesInner;
   s.innerSizeByDiameter = innerSizeByDiameter;
   s.innerDiameterMM  = innerDiameterMM;
@@ -352,6 +364,8 @@ void loadGlobalsFrom(ShapeSpec s) {
   uiBotLidRotation  = s.uiBotLidRotation;
   uiInnerWallOffsetX = s.uiInnerWallOffsetX;
   uiInnerWallOffsetY = s.uiInnerWallOffsetY;
+  uiInnerHalf2OffsetX = s.uiInnerHalf2OffsetX;
+  uiInnerHalf2OffsetY = s.uiInnerHalf2OffsetY;
 
   // Modes
   splitStrip       = s.splitStrip;
@@ -367,6 +381,7 @@ void loadGlobalsFrom(ShapeSpec s) {
   printTopLid      = s.printTopLid;
   wallThickness    = s.wallThickness;
   enableInnerShape = s.enableInnerShape;
+  hollowClosedBottom = s.hollowClosedBottom;
   nSidesInner      = s.nSidesInner;
   innerSizeByDiameter = s.innerSizeByDiameter;
   innerDiameterMM  = s.innerDiameterMM;
@@ -415,6 +430,8 @@ void loadGlobalsFrom(ShapeSpec s) {
   // Solid fill color
   shapeColor       = s.shapeColor;
   fillColorEnabled = s.fillColorEnabled;
+  if (s.innerTex == null) s.innerTex = new InnerTex();
+  innerTex         = s.innerTex;   // InnerTexture.pde
 
   // Placement
   nRep         = s.nRep;

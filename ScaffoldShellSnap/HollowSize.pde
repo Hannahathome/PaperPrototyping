@@ -35,10 +35,12 @@ final float HOLLOW_STRIP_GAP_MM    = 50 / 2.8346;    // the size it has always h
 final float HOLLOW_PEREDGE_ROOM_MM = 100 / 2.8346;   // per-edge strips: allowance for their bend
 
 // Where the inner wall's strip starts below the outer one's, before the user's own offset.
+// The gap was made for 10 mm tabs; longer ones push the inner wall down by what they add.
 float innerWallTopPx(boolean perEdge) {
-  if (perEdge) return cylinderH_px + (HOLLOW_PEREDGE_ROOM_MM + HOLLOW_STRIP_GAP_MM) * MM_current;
+  float longTabs = max(0, tabDepth_px - 10 * MM_current);
+  if (perEdge) return cylinderH_px + (HOLLOW_PEREDGE_ROOM_MM + HOLLOW_STRIP_GAP_MM) * MM_current + longTabs;
   return cylinderH_px + abs((cellTopL_px - cellBaseL_px) / (2.0 * tan(PI / max(3, nSides)))) * 2
-       + HOLLOW_STRIP_GAP_MM * MM_current;
+       + HOLLOW_STRIP_GAP_MM * MM_current + longTabs;
 }
 
 boolean hollowSizeUniform() { return !perEdgeMode && !cuboidMode; }
@@ -119,8 +121,17 @@ void setInnerSizeByDiameter(boolean on) {
   else    wallThickness = constrain(t, 1, 20);
 }
 
+// A hollow shape can be closed at the bottom: that end gets a whole lid instead of a ring, and
+// the inner wall's bottom tabs are glued flat onto the inside of it. Everything that draws or
+// connects a lid asks this rather than hollowMode, so the closed end is a solid lid to all of it.
+boolean lidIsRing(boolean isTop) { return hollowMode && (isTop || !hollowClosedBottom); }
+boolean lidIsRing(ShapeSpec s, boolean isTop) {
+  return s != null && s.hollowMode && (isTop || !s.hollowClosedBottom);
+}
+
 void updateHollowControlsVisible(boolean shown) {
   boolean on = shown && hollowMode;
+  if (tClosedBottom     != null) tClosedBottom.setVisible(on);
   boolean byDiameter = innerSizeByDiameter && hollowSizeUniform();
   if (tInnerByDiameter  != null) tInnerByDiameter.setVisible(on && hollowSizeUniform());
   if (sWallThickness    != null) sWallThickness.setVisible(on && !byDiameter);

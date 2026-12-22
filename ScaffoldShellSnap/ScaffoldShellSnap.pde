@@ -257,6 +257,7 @@ void draw() {
     exportNotifyTimer = 240;  // ~4 seconds at 60fps
     exportNotifyPath = pdfFilename
       + (lastExportPageCount > 1 ? "  (" + lastExportPageCount + " pages)" : "")
+      + "  (+dimensions.json)"
       + (lastExportFrameCount > 0 || !lastExportFrameNote.isEmpty()
          ? "  (+" + lastExportFrameCount + " frame" + (lastExportFrameCount == 1 ? "" : "s") + ".scad"
            + lastExportFrameNote + ")"
@@ -336,30 +337,6 @@ void drawPageView(int page) {
           popStyle();
         }
 
-        // Hover (light blue): which piece a drag here would pick up (TemplateParts.pde)
-        if (freePlacementMode && !pageOverview && draggedShapeIdx < 0 && !mousePressed &&
-            mouseInCanvasArea() && page == currentPage) {
-          PVector mMM = screenToPatternMM(mouseX, mouseY);
-          int[] hit = pickShapeAt(mMM, page);
-          if (hit[0] == si && hit[1] == rep && (hit[2] == 1) == lidPass) {
-            int kind = (keyPressed && keyCode == SHIFT) ? TP_NONE : partUnderPointer(_s, rep, lidPass, mMM);
-            float[] hb = kind != TP_NONE ? tpPartRect(_s, kind) : box;
-            pushStyle();
-            noFill();
-            stroke(120, 180, 255);
-            strokeWeight(1.5 / SCREEN_SCALE);
-            rect(hb[0] - 1 / SCREEN_SCALE, hb[1] - 1 / SCREEN_SCALE,
-                 hb[2] + 2 / SCREEN_SCALE, hb[3] + 2 / SCREEN_SCALE);
-            fill(60, 120, 200);
-            noStroke();
-            textAlign(LEFT, TOP);
-            pageText(10 / SCREEN_SCALE);
-            text(kind != TP_NONE ? "drag: " + tpName(kind) + "  (Shift: whole template)" : "drag: whole template",
-                 hb[0] + 2 / SCREEN_SCALE, hb[1] + hb[3] + 2 / SCREEN_SCALE);
-            popStyle();
-          }
-        }
-        
         // Outline (red) for a part the cutter cannot reach all of
         if (copyOutsideCutArea(repOff, new PVector(box[2], box[3], box[0]), box[1])) {
           _pageHasOverflow = true;
@@ -405,6 +382,7 @@ void drawPageView(int page) {
         _baseBBoxY * MM_current, shapes.get(0).patRotation)) {
     _pageHasOverflow = true;
   }
+  drawTemplateHover(page);   // what a drag here would move (TemplateParts.pde)
   // Distance overlay (preview only, in the pattern frame)
   if (!pageOverview) drawDistanceOverlay();
   popMatrix();  // Close drawCalibCrosses/translate matrix
@@ -487,6 +465,8 @@ void drawPlan(boolean img) {
     // on top elsewhere, as in the uniform strip below.
     if (bExportingCutFile && ink()) drawConnectionSlitsOnPanels();
     if (bExportingCutFile && ink()) drawRigCutoutsOnPanels();
+    // The inner wall's fill and texture, under its outline (InnerTexture.pde)
+    drawInnerWallArt(g, fillLayer != FILL_SKIP && !bExportingCutFile, ink());
 
     if (splitStrip && nEdges >= 4) {
       // --- SPLIT STRIP MODE (per-edge / cuboid) ---
@@ -535,6 +515,7 @@ void drawPlan(boolean img) {
       rotate(radians(uiSplitHalf2Rotation));
       if (ink()) drawTzFoldlinesPerEdge_Range(0, 0, edgeTop_px, edgeBot_px, hPxPerEdge, (cols-1), splitAt, nEdges);
       popMatrix();
+      if (ink()) drawInnerWall(false);   // a hollow shape's, in halves too (InnerWall.pde)
     } else {
       // --- NORMAL SINGLE STRIP (per-edge / cuboid) ---
       // Panels + folds
@@ -710,6 +691,8 @@ void drawPlan(boolean img) {
     if (partStrip()) {
     if (bExportingCutFile && ink()) drawConnectionSlitsOnPanels();
     if (bExportingCutFile && ink()) drawRigCutoutsOnPanels();
+    // The inner wall's fill and texture, under its outline (InnerTexture.pde)
+    drawInnerWallArt(g, fillLayer != FILL_SKIP && !bExportingCutFile, ink());
 
     if (splitStrip && nSides >= 4) {
       // --- SPLIT STRIP MODE (uniform) ---
@@ -762,6 +745,7 @@ void drawPlan(boolean img) {
         drawTzTopFolds_Range(0, 0, cellTopL_px, cellBaseL_px, cylinderH_px, (cols-1), splitAt, nSides, true, true);
       }
       popMatrix();
+      if (ink()) drawInnerWall(img);   // a hollow shape's, in halves too (InnerWall.pde)
     } else {
       // --- NORMAL SINGLE STRIP ---
       pushMatrix();
@@ -1277,7 +1261,8 @@ void draw3DViewModeButtons() {
              ", mating by its " + (c.childFlipped ? "TOP" : "BOTTOM") + " lid",
              r[0] + r[2], hintY);
         hintY += 16;
-        text("F flips · drag or arrows move (Shift = 5mm) · , . spin · Del detaches · Ctrl+Z undo",
+        text(KEY_SHORTCUTS_ENABLED ? "F flips · drag or arrows move (Shift = 5mm) · , . spin · Del detaches · Ctrl+Z undo"
+                                  : "drag to move · Disconnect detaches",
              r[0] + r[2], hintY);
         hintY += 16;
 

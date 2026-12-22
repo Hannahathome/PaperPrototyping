@@ -63,7 +63,7 @@ texture path has something to load — see [data/README.md](data/README.md).
 
 ## Export
 
-Press `E`. Writes a timestamped set into `output/` (gitignored):
+Click **Export** in the toolbar. Writes a timestamped set into `output/` (gitignored):
 
 | File | Purpose |
 |---|---|
@@ -71,9 +71,15 @@ Press `E`. Writes a timestamped set into `output/` (gitignored):
 | `<name>_fold_<stamp>.svg` | Cut and fold lines for the cutter |
 | `<name>_calib_<stamp>.svg` | Registration marks for print/cut alignment |
 | `<name>_<stamp>_frame_<shape>.scad` | Internal scaffold — one per different scaffold |
-| `<name>_<stamp>_dimensions.json` | Dimensions of every shape and scaffold, for rebuilding them |
+| `<name>_<stamp>_dimensions.json` | Every shape: its measurements, where each copy lies on the sheets, connections and scaffold |
 
 Print the calibration SVG first to verify alignment before committing material.
+
+### Arranging a template on the page
+
+Point at a template and a blue frame appears around it. Drag any of its four sides to move the
+whole template. Drag the strip, a lid or an inner wall to move only that piece; hold `Shift` to
+move the whole template from there too.
 
 ### Multiple pages
 
@@ -82,7 +88,7 @@ and `-` add or remove one, and **Move** sends the selected copy to the previous 
 Each copy stays whole, and repeats of a shape can sit on different pages. Removing a page moves
 its templates to the page before it, so nothing is lost. Pages last for the session.
 
-**Overview** (or `O`, or scrolling down over the page) shows every page side by side. Drag a
+**Overview** (or scrolling down over the page) shows every page side by side. Drag a
 template onto another sheet to move it there; it lands where you drop it. Click a sheet, or
 scroll up over it, to open it. Use `+` to add a sheet to drag onto.
 
@@ -104,28 +110,21 @@ scaffolds, and copies of one shape, share a single file: print it as many times 
 
 The dimensions file records each shape and its scaffold in millimetres. Load it with **Load
 JSON** to bring them back: perimeters, height, label, colour, tab and flap depths, hollow
-settings and the full scaffold with its rigs. Copies and connections are recorded or left
-out rather than restored, and cuboid and per-edge shapes load as regular shapes, with a
+settings, split strip and the full scaffold with its rigs. It also lists where every copy lies
+(page, position, rotation, size on the sheet) and what stands on what. Placement, copies and
+connections are a record only and are not restored, and cuboid and per-edge shapes load as regular shapes, with a
 warning; their real measurements stay in the file. *Export all scaffolds* writes it too.
 
 **Open:** loading a cuboid back as a cuboid is not decided yet. For now a cuboid comes back
 as a square-sided shape with the same perimeters, and a cuboid scaffold comes back square;
 the load dialog says when that applies.
 
-## Keyboard controls
+## Keyboard shortcuts
 
-**Per-edge mode**
-
-| Key | Action |
-|---|---|
-| `P` | Toggle per-edge (variable prism) mode |
-| `[` / `]` | Select previous / next edge |
-| `T` / `t` | Increase / decrease top width (Shift = coarse) |
-| `B` / `b` | Increase / decrease bottom width |
-| `C` | Copy top widths to bottom |
-| `N` | Normalise edges to the target perimeter |
-| `E` | Export PDF + SVG |
-| `O` | Toggle the page overview |
+Keyboard shortcuts are switched off: everything is done with the mouse, and Escape no longer
+closes the window. The old handlers are still in `keyPressed()` in `events.pde`; set
+`KEY_SHORTCUTS_ENABLED` there to `true` to bring them back. Typing in the image cropper and
+holding `Shift` while dragging still work, as they are not shortcuts.
 
 ## Source layout
 
@@ -146,13 +145,15 @@ the load dialog says when that applies.
 | `SidePanelFrame.pde` | The same, for one panel of the side strip |
 | `Connection.pde` | Connected shapes — model, mounting slits, 3D face picking |
 | `HollowSize.pde` | How big a hollow shape's inner wall is |
+| `InnerWall.pde` | Drawing a hollow shape's inner wall, whole or in halves |
 | `HollowJoint.pde` | Connecting hollow shapes — inner slits, ring checks, equal holes |
 | `ConnectionUndo.pde` | Undo/redo for connection editing |
 | `StripRotation.pde` | Rotating the bent-strip texture |
 | `texturesnew.pde`, `textures_triangles.pde` | Texture loading, mapping, strip bending |
 | `WrapFrame.pde` | Canonical surface frame for the whole-surface wrap |
-| `WrapChain.pde` | One wrap across a stack of connected shapes |
+| `WrapChain.pde` | One wrap across an assembly (shapes connected lid to lid) |
 | `textures_wrap.pde` | Drawing the wrap — flat pattern, export and 3D |
+| `InnerTexture.pde` | Fill and texture on a hollow shape's inner wall |
 | `ImageCropper.pde`, `color_fill.pde` | Image cropping and solid fills |
 | `marker.pde`, `marker_functions.pde` | ArUco marker generation |
 | `PrintNCut.pde` | PDF/SVG export and calibration marks |
@@ -221,7 +222,7 @@ connection sits.
 
 ## Connecting two shapes
 
-1. Press `G` for the 3D view, then click **Connect**.
+1. Switch to the 3D view in the toolbar, then click **Connect**.
 2. Click a **lid** on the shape you want to attach. It lights up blue — this is the child's
    **mating lid**.
 3. Click any face on another shape — a lid or a side wall. The two are joined, and the child
@@ -229,7 +230,7 @@ connection sits.
 
 Because step 2 picks the child's own face, picking its **top** lid gives a top-to-top
 joint: the child is turned over, and the slit ring is sized to its top lid rather than its
-bottom. `F` flips an existing connection between the two.
+bottom.
 
 Step 2 only accepts a lid, because a child always mates by one of its own lids. A wall can
 *host* a shape but cannot be the face that attaches; clicking one selects it (and whatever
@@ -241,17 +242,13 @@ is mounted on it) instead of starting a join.
 | Click the same face again | Deselect it |
 | Drag on a face | Move the child; snaps to the face's guides |
 | Drag the ring on the flat pattern | Move a wall-mounted child, exactly |
-| Arrows (`Shift` = 5mm) | Nudge the child 1mm across its face |
-| `,` / `.` | Spin the child on its face |
-| `F` | Flip which lid of the child mates |
-| `Del` or **Disconnect** | Detach the child — it becomes free-standing again |
-| `Ctrl+Z` / `Ctrl+Y` | Undo / redo the last connection edit |
+| **Disconnect** | Detach the child — it becomes free-standing again |
 
 Dragging never deselects: the toggle only fires on a click that does not move.
 
-**Undo** covers connection editing — joining, detaching, moving, spinning, flipping — in
-either view, and nothing else: sliders, textures, cutouts and markers are not on the history.
-A drag or a held arrow key is one step, not one per frame. Because a connection names its
+**Undo** (only while keyboard shortcuts are switched on) covers connection editing — joining,
+detaching, moving, spinning, flipping — in either view, and nothing else: sliders, textures,
+cutouts and markers are not on the history. A drag or a held arrow key is one step, not one per frame. Because a connection names its
 shapes by index, deleting a shape or importing one clears the history rather than let undo
 put back a connection pointing at the wrong shape; adding a shape is safe and keeps it.
 
@@ -266,10 +263,20 @@ highlight. A whole-shape outline there would compete with them for the same mean
 
 ## Pairing marks
 
-Each connection prints the same coloured symbol at two places: the middle of the host's slit
-ring, and the middle of the child lid that pushes through it. On the cut sheet those two
-pieces can be far apart and look alike, so the mark is what tells you which goes with which
-while you build.
+Each connection gets its own coloured symbol, printed small on the paper that actually meets:
+
+- on **every tab of the child** that goes through the host (outer tabs, plus the inner tabs of a
+  tube that sits on a tube);
+- on the **host**, beside each slit, on the side the child covers: towards the middle for the
+  outer slits, away from it for the slits round a hole. If neither side of a slit has paper
+  (a very thin ring), that slit gets no mark;
+- in a **matching-rim joint** (no slits), on every tab of both lids that are glued together,
+  inner tabs included when the holes are linked.
+
+On screen one larger symbol also shows in the middle of the slit ring and the child lid, so
+you can see the pairing at a glance. It is not printed. On the cut sheet the paired pieces
+can be far apart and look alike, so the marks on the tabs tell you which goes with which, and
+which tab goes in which slit, while you build.
 
 Colour *and* symbol both change from one connection to the next — six colours against five
 symbols, so a pairing does not repeat until the thirtieth connection and the marks stay
@@ -278,13 +285,12 @@ distinguishable for the common colour-vision deficiencies, and every symbol is
 mirror-symmetric so it cannot be misread on the reverse of a lid that folds over.
 
 Marks are artwork: they show on screen and print on the PDF, and are deliberately kept out of
-the SVG cut file, which would otherwise cut them out. They matter most on a matching-rim
-joint, where there are no slits to say which piece pairs with which.
+the SVG cut file, which would otherwise cut them out. The drawing is in `PairMarks.pde`.
+Shapes without a lid frame (per-edge shapes and hollow cuboids) keep only the on-screen mark.
 
 **Placing a wall-mounted child.** The 3D view often shows a wall edge-on or hides it behind
 the solid, and a face turned edge-on has no usable drag — so a drag there is ignored rather
-than throwing the child across the panel. The arrow keys always work, and the slit ring can
-be dragged directly on the flat pattern, which is the most precise way to place it.
+than throwing the child across the panel. The slit ring can instead be dragged directly on the flat pattern, which is the most precise way to place it.
 
 A lid snaps to its centre. A wall snaps to three lines: its vertical midline, its horizontal
 midline, and **flush against each fold line** — which is how you mount something right at the
@@ -319,7 +325,10 @@ tube's ring-shaped lid or wall, and tubes on each other.
   inner shape, size and rotation. After that, changing either one changes the other, and so on
   through a whole stack. Both the Connect notes and the size slider's caption say so. Detaching
   or undoing the joint ends the link but leaves the sizes as they are.
-- The pairing mark of a tube goes on one of its outer tabs, as there is no paper in the middle.
+- A tube's pairing marks go on its outer and inner tabs (see Pairing marks).
+- A tube **closed at the bottom** has a whole lid there, so that end connects as a solid lid:
+  anything may stand in its middle, a tube standing on its closed end needs no inner slits,
+  and a closed end never shares a hole with the tube it meets.
 
 **Cuboids** connect both ways round, to regular shapes and to each other: a cuboid can stand
 on a regular shape's lid or wall, and a regular shape (or another cuboid) can stand on any of
@@ -365,9 +374,7 @@ join is exact — at the cost of a little radial stretch towards the corners. Th
 the source aspect that maps without stretching (perimeter : total run), and the cropper opens
 with that as its guide box.
 
-The top of the image lands on the top of the model. Note this is the opposite of strip mode,
-which maps image row 0 onto the model's *bottom* rim in both the pattern and the 3D view —
-long-standing, and left alone rather than flip everyone's existing strip artwork.
+The top of the image lands on the top of the model, as it does in strip and per-panel mode.
 
 Seen from outside the model the image reads left to right, so text comes out the right way
 round.
@@ -376,43 +383,72 @@ At `t = 0` and `t = 1` a whole image row collapses to a point, so detail at the 
 bottom disappears — the bargain any map projection makes at its poles. Keep the extremes of
 the artwork quiet.
 
-Scope is uniform regular prisms and frustums, the same line `LidFrame.pde` draws. Hollow is
-refused because a donut lid has no centre to reach, kresling because the strip is sheared as
-a whole, and per-edge and cuboid because their lids are not the regular polygons the cap mesh
+Scope is uniform regular prisms and frustums, hollow or not, the same line `LidFrame.pde`
+draws. Kresling is refused because the strip is sheared as a whole, and per-edge and cuboid because their lids are not the regular polygons the cap mesh
 walks; the tab says which of these is in the way rather than mis-mapping quietly. Split strip
 works — it only changes where the halves sit on the page.
 
 On the printed sheet the wall artwork appears upside down: turned by half a turn, not
 mirrored. That is the layout, not a fault: the strip is drawn with the model's bottom rim
-along the top of the page.
+along the top of the page. The same goes for strip and per-panel images: once folded, the top
+of the image is at the top of the model. (Before, they were printed the right way up on the
+sheet and so came out upside down on the model; artwork made to work around that needs
+turning back.)
 
 `data/wrap.jpg` is generated on first run as a calibration sheet — hue around, brightness up,
 a percentage grid, a red seam line down both edges and the two poles captioned. Print it and
 fold it: the grid lines say where each rim and fold landed, and the two red edges must meet.
 
-### Wrapping across connected shapes
+### Wrapping a whole assembly
 
-Shapes joined lid to lid with matching rims — same side count, same edge length — can share
-one wrap, so artwork runs straight over the joint. Select any shape in the stack and turn on
-**Wrap across connected shapes** in the Wrap tab. The toggle only appears when there is a
-matching neighbour. It puts every shape in the stack on Wrap with the selected shape's image,
+Connected shapes together are an **assembly**. Shapes joined lid to lid with matching rims —
+same side count, same edge length — can share one wrap, so artwork runs straight over the
+joint. Select any shape in the assembly and turn on **Wrap the whole assembly** in the Wrap
+tab. The toggle only appears when there is a matching neighbour. It puts every shape in the
+assembly on Wrap with the selected shape's image,
 and from then on a new image, a crop or a restore reaches all of them.
 
 **t** now runs from the centre of one end lid, up every wall in turn, to the centre of the
 other end lid. The lids buried inside a joint take no share of it and print blank. **s** is
 unchanged: every shape spans the full image width, so a narrower shape squeezes the artwork
 rather than cropping it, the same bargain a frustum makes. The sidebar's best-fit aspect and
-the cropper's guide box describe the whole stack, with the perimeter averaged over its height.
+the cropper's guide box describe the whole assembly, with the perimeter averaged over its height.
 
 A wrapped joint has to sit on the panels, or the rims would not meet. Switching on, or
-flipping a wrapped joint, snaps its spin to the nearest panel, and `,` `.` then step one panel
-at a time. A shape that has been turned over or spun gets its artwork turned to suit, so it
+flipping a wrapped joint, snaps its spin to the nearest panel.
+ A shape that has been turned over or spun gets its artwork turned to suit, so it
 stays continuous whichever way round it is mounted.
 
-The stack breaks into separate wraps at any joint it cannot carry, and the tab says why: a
+The assembly breaks into separate wraps at any joint it cannot carry, and the tab says why: a
 shape on another texture mode, a shape the wrap refuses (see above), or two shapes on one
-lid. Turning the toggle off leaves each shape holding the image, wrapping alone. Stacks with
-a step in them, and shapes mounted on walls, are out of scope.
+lid. Turning the toggle off leaves each shape holding the image, wrapping alone. Assemblies
+with a step in them, and shapes mounted on walls, are out of scope.
+
+**Hollow shapes** wrap too, alone or in an assembly, and only their outside takes part: the
+outer wall and the lids. A donut lid gets the same picture a whole lid would, minus the part
+that falls in the hole, so the artwork runs over the rim exactly as on a solid shape; the
+hole is printed the bleed smaller so a slightly-off cut still meets ink. A different inner
+shape and a closed bottom both work. The inner wall keeps its own fill or texture (see
+Texture on the inner wall).
+
+## Closed at one end
+
+A hollow shape can be closed at the bottom, like a cup. Switch on **Closed at the bottom**,
+just under *Hollow shape* in Advanced shapes. The bottom then gets a whole lid, labelled
+*Closed lid (bottom)*, instead of the donut lid; the top stays open. The inner wall is
+unchanged: glue its bottom tabs flat onto the inside of the closed lid. The 3D view shows the
+bottom closed, and the JSON file records it as `"closed_bottom": true`. To close the top
+instead, build it closed at the bottom and turn it over.
+
+## Texture on the inner wall
+
+A hollow shape's inner wall can have a fill and images of its own. On the Texture tab, switch
+**Wall** to *Inside* (the switch only shows for a hollow shape). It offers a fill colour, one
+image per panel, or one strip bent round the whole inner wall; wrap is for the outside only.
+The printed side of the inner wall faces into the hole, so this is what you see through the
+shape. Panel 1 is the left one on the sheet. A split inner wall keeps its images across both
+halves. The 3D view shows it from inside. Images are not cropped or rotated here, and the
+inner fill colour is saved in the JSON as `inner_color`; the images are not.
 
 ## Strip texture rotation
 
@@ -659,7 +695,7 @@ machine it would emit `19,1` and produce a file OpenSCAD cannot parse. `scadNum(
 | Symptom | Fix |
 |---|---|
 | Texture seams visible | Raise tessellation density to 16; prefer power-of-2 image dimensions |
-| Polygon will not close | In per-edge mode press `N` to normalise, or enable *Lock Strip Length* |
+| Polygon will not close | Enable *Lock Strip Length* |
 | Export fails | Check `output/` exists and the console for errors |
 | Print and cut misaligned | Print with no scaling ("actual size"); check the cutter uses mm |
 | Textures look wrong | Delete the generated placeholders in `data/` and re-run to regenerate |
@@ -673,5 +709,5 @@ machine it would emit `19,1` and produce a file OpenSCAD cannot parse. `scadNum(
 | Fewer `.scad` files than shapes | The Scaffold tab's export list gives the reason for each shape; identical scaffolds share one file |
 | OpenSCAD reports a parse error | Check for decimal commas; run `FRAME_SELFTEST` |
 | Wrap artwork stretched | Crop it to the aspect the Wrap tab names, or re-export the source at that shape |
-| Wrap tab refuses the shape | Hollow, kresling, cuboid and per-edge are out of scope — use Strip or Per Panel |
-| No "Wrap across connected shapes" toggle | The rims do not match, or the joint is on a wall — it needs the same side count and edge length, lid to lid |
+| Wrap tab refuses the shape | Kresling, cuboid and per-edge are out of scope — use Strip or Per Panel |
+| No "Wrap the whole assembly" toggle | The rims do not match, or the joint is on a wall — it needs the same side count and edge length, lid to lid |
