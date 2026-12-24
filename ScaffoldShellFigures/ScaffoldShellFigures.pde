@@ -47,7 +47,13 @@ final color CLR_ACCENT     = color(30, 30, 200);     // the blue: component box 
 final color CLR_BOX        = color(205, 210, 240);   // component box faces
 final float BOX_ALPHA      = 70;
 final color CLR_HALF       = color(70, 95, 225);    // wall struts' flat half-section cut, when highlighted
-final color CLR_TAB        = color(222, 226, 240);   // inner flaps: paper, tinted toward the accent
+// Inner flaps. Grey by default: a step darker than the paper, outlined like the shell.
+// With "Colour flaps" on, the strip (its flaps and its edges) is blue and the lids orange.
+final color CLR_FLAP       = color(215, 215, 215);
+final color CLR_STRIP      = color(30, 30, 200);     // strip outline: the accent blue
+final color CLR_STRIP_FILL = color(208, 212, 242);   // strip flaps
+final color CLR_LID        = color(225, 110, 20);    // lid outline: orange
+final color CLR_LID_FILL   = color(248, 218, 190);   // lid flaps
 final color CLR_TAG        = color(85, 85, 85);      // panel letter tag and rule
 final color CLR_TAG_TEXT   = color(255);
 
@@ -68,8 +74,10 @@ float   bottomDiameter = 80;
 float   shellHeight    = 60;
 boolean showTopLid     = true;
 boolean showBottomLid  = true;
-boolean showInnerFlaps = false;   // the wall panels' top and bottom tabs, folded in under the lids
-float   tabDepth       = 10;      // ScaffoldShell's default; clamped as there (Geometry.pde)
+boolean showStripFlaps = false;   // inner flaps on the wall strip, folded in under the lids
+boolean showLidFlaps   = false;   // inner flaps on the lids, folded against the walls
+boolean colourFlaps    = false;   // strip and lids in their own colours, flaps and edges
+float   tabDepth       = 10;      // flap depth: ScaffoldShell's default; clamped as there (Geometry.pde)
 
 // ---------------------------------------------------------------------------
 // Scaffold (mm)
