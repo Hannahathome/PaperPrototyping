@@ -243,6 +243,25 @@ float wallThickness = 5.0;                     // Gap between inner and outer wa
 boolean showInnerWall = true;                  // Toggle to show/hide inner wall in preview
 float wallThickness_px;                        // Derived pixel value
 boolean innerWallTabsOffset = false;           // Set while drawing the inner wall: top/bottom tabs move to the other half of each edge
+boolean innerFloorTabs = false;                // Set while drawing a recess's inner wall: its bottom tabs go back to
+                                               // the normal half, to mate with an ordinary lid (the inner floor)
+
+// A RECESS: the inner wall stops short of the bottom, so the shape is hollow only from the
+// top down. The top lid is a donut as usual; the inner wall gets its own floor lid, and the
+// bottom lid is a whole one. Depth in mm from the top; 0 (or the full height) = fully hollow.
+float innerWallDepth = 0;
+final float INNER_WALL_DEPTH_MIN_MM = 5;
+final float INNER_FLOOR_GAP_MM = 5;            // space between the top lid and the floor on the page
+
+boolean hollowRecess() {
+  return hollowMode && innerWallDepth > 0 && innerWallDepth < cylinderHeight - 0.05;
+}
+
+// How far down the inner wall reaches, as a fraction of the shape's height: 1 = to the bottom.
+// Also the fraction of the slant height on a frustum, since the wall tapers in a straight line.
+float hollowInnerFraction() {
+  return hollowRecess() ? constrain(innerWallDepth / cylinderHeight, 0.01, 1) : 1;
+}
 
 // ==================== INNER SHAPE PARAMETERS (for donut lids) ====================
 int nSidesInner = 4;                           // Number of sides for inner polygon (default same as outer)

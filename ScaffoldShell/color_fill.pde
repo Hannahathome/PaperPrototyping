@@ -70,12 +70,9 @@ void drawSolidColorPanels(color c) {
       float xTL = off * i + off;
       float yTL = yTR;
 
-      beginShape();
-      vertex(xBL, yBL);
-      vertex(xBR, yBR);
-      vertex(xTR, yTR);
-      vertex(xTL, yTL);
-      endShape(CLOSE);
+      // Bleed past the cut edges only (TextureBleed.pde).
+      fillPanelWithBleed(xBL, yBL, xBR, yBR, xTL, yTL, xTR, yTR,
+                         e == 0, e == n - 1, i == 0, i == m - 1);
     }
 
     if (e < n - 1) {
@@ -120,12 +117,9 @@ void drawSolidColorPanels_Range(color c, int panelStart, int panelEnd) {
       float xTL = off * i + off;
       float yTL = yTR;
 
-      beginShape();
-      vertex(xBL, yBL);
-      vertex(xBR, yBR);
-      vertex(xTR, yTR);
-      vertex(xTL, yTL);
-      endShape(CLOSE);
+      // Bleed past the cut edges only (TextureBleed.pde).
+      fillPanelWithBleed(xBL, yBL, xBR, yBR, xTL, yTL, xTR, yTR,
+                         count == 0, count == nPanels - 1, i == 0, i == m - 1);
     }
 
     if (count < nPanels - 1) {
@@ -180,12 +174,9 @@ void drawSolidColorPanelsPerEdge_Range(color c, int panelStart, int panelEnd) {
       float yTR = mh  * i + mh;
       float xTL = off * i + off;
       float yTL = yTR;
-      beginShape();
-      vertex(xBL, yBL);
-      vertex(xBR, yBR);
-      vertex(xTR, yTR);
-      vertex(xTL, yTL);
-      endShape(CLOSE);
+      // Bleed past the cut edges only (TextureBleed.pde).
+      fillPanelWithBleed(xBL, yBL, xBR, yBR, xTL, yTL, xTR, yTR,
+                         e == panelStart, e == min(panelEnd, n) - 1, i == 0, i == m - 1);
     }
     if (e < n - 1) {
       PVector A_r  = new PVector((topLen - bottomLen) / 2.0f, h);
@@ -216,12 +207,12 @@ void drawSolidColorLid(int numSides, float sideLength, color c) {
   noStroke();
   pushMatrix();
   translate(rectWidth / 2.0f, rectWidth / 2.0f); // same as drawPolygonLidHollow
-  beginShape();
+  PVector[] V = new PVector[numSides];
   for (int i = 0; i < numSides; i++) {
     float angle = startAngle + i * angleInc;
-    vertex(radius * cos(angle), radius * sin(angle));
+    V[i] = new PVector(radius * cos(angle), radius * sin(angle));
   }
-  endShape(CLOSE);
+  fillPolygonWithBleed(V);   // plus the print bleed past the outline (TextureBleed.pde)
   popMatrix();
   popStyle();
 }
@@ -250,14 +241,14 @@ void drawSolidColorVarLid(float[] sidePx, color c) {
   noStroke();
   pushMatrix();
   rotate(-angle0); // same as drawPolygonLidVarHollow
-  beginShape();
+  PVector[] V = new PVector[n];
   float ang = ang0;
   for (int i = 0; i < n; i++) {
-    vertex(R * cos(ang), R * sin(ang));
+    V[i] = new PVector(R * cos(ang), R * sin(ang));
     float theta = 2.0f * (float)Math.asin(_clampf(sidePx[i] / (2.0f * R), 1e-6f, 0.999999f));
     ang += theta;
   }
-  endShape(CLOSE);
+  fillPolygonWithBleed(V);   // plus the print bleed past the outline (TextureBleed.pde)
   popMatrix();
   popStyle();
 }

@@ -287,10 +287,22 @@ host lid — same side count, same edge length — the two rims coincide and the
 cut: each form's own lid tabs already land where the other's are, so they tab together at the
 rim. Slits there would run along the host's tab bases and cut them off. Such a joint shows in
 the preview as a dashed outline with a centre cross, is fixed at the centre (two identical
-polygons meet in exactly one way), and puts nothing on the page.
+polygons meet in exactly one way), and puts nothing on the page. Two cuboids only match when
+their rectangles line up: spin 0 or 180, or 90 or 270 if one is the other turned on its side.
 
-Scope: uniform regular polygons, matching the base plate's own scope. Per-edge, cuboid and
-hollow shapes are refused rather than mis-placed, and so are kresling walls — the strip is
+**Cuboids** connect both ways round, to regular shapes and to each other: a cuboid can stand
+on a regular shape's lid or wall, and a regular shape (or another cuboid) can stand on any of
+a cuboid's lids or walls. A cuboid child cuts a rectangular slit ring, and each cuboid wall is
+fitted against its own width, so a child that fits the long wall can still be refused by the
+end wall until it is turned.
+
+**Slit handedness.** The child's lid meets the host face printed side to printed side, so the
+slit ring is the mirror image of the child's own tab pattern, on every face. It also turns the
+same way as the child does in the 3D view. Each slit therefore sits under the half of the
+edge that carries the child's tab.
+
+Scope: uniform regular polygons and cuboids. Per-edge and hollow shapes are refused rather
+than mis-placed, and so are kresling walls — the strip is
 sheared as a whole, which would shear a slit ring without shearing the child pushing through
 it. A shape can host many children and chains nest up to 8 deep, but a shape can only hang
 off one parent. Giving a shape fewer sides detaches anything mounted on a wall that no longer
@@ -406,12 +418,16 @@ ArUco markers for tracked prototypes. Everything that controls them is on
 
 | Setting | What it does |
 |---|---|
-| Enable markers | Turns marker placement on. The marker atlas is loaded the first time this is switched on, not at startup. |
+| Top lid markers, Bottom lid markers | Which lids of the selected shape carry markers: either, both, or neither. Set per shape; a shape with neither is untracked. The marker atlas is loaded the first time one is ticked, not at startup. |
 | Start ID | First ArUco ID for the selected shape. Stored per shape. |
 | Marker size (mm) | Printed size. Detection depends on this being dimensionally accurate — never scale the artwork separately. |
 | Markers per side | Tiles an N x N grid onto each lid, for shapes large enough that one marker is small in frame. |
-| Auto IDs | Numbers every shape and every repeat in sequence, instead of each shape starting at its own Start ID. |
-| Drag to place | Place markers by hand on the flat pattern instead of auto-placing them. |
+| Auto IDs | Numbers every shape and every repeat in sequence, instead of each shape starting at its own Start ID. Untracked shapes take no IDs. |
+| Drag to place | Place markers by hand on the flat pattern instead of auto-placing them. Each lid keeps its own layout. |
+
+A shape with markers on both lids numbers its top lid first: with one marker per lid, the top
+lid gets the Start ID and the bottom lid the next one. Each copy of a shape takes the next
+block, top then bottom. The marker grid turns with its lid when the lid is rotated.
 
 These used to be split between the bottom bar and this tab, as two sets of controls kept in
 step by a sync function. There is now one set, here.

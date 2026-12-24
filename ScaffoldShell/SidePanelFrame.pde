@@ -41,8 +41,12 @@
 // projection maps v as a FRACTION of the panel's real slant, so the preview stays honest.
 // For a right prism (top perimeter == bottom perimeter) the two are identical.
 //
-// Scope (v1): uniform regular prisms and frustums, matching lidFrameAvailable(). Per-edge,
-// cuboid, hollow and kresling strips are refused by sidePanelFrameAvailable() rather than
+// CUBOIDS. Every panel of a cuboid is still an isosceles trapezoid, so everything above holds
+// panel by panel; only the sizes differ. A length panel and a width panel have their own
+// edges and their own flat height (edgeSlantH_px), so the metrics below take the panel index.
+//
+// Scope: uniform regular prisms, frustums and cuboids, matching lidFrameAvailable().
+// Per-edge, hollow and kresling strips are refused by sidePanelFrameAvailable() rather than
 // mis-placed -- kresling because drawPlan() shears the whole strip, which would shear a
 // slit ring without shearing the child that pushes through it.
 
@@ -52,14 +56,22 @@
 
 // True when the CURRENT globals describe a side strip this frame can address.
 boolean sidePanelFrameAvailable() {
-  return !perEdgeMode && !cuboidMode && !hollowMode && !kreslingMode && nSides >= 3;
+  if (hollowMode || kreslingMode) return false;
+  if (cuboidMode) return nSides == 4 && edgeSlantH_px != null;
+  return !perEdgeMode && nSides >= 3;
 }
 
 // Same test against a ShapeSpec, for callers that have not loaded its globals.
 // kreslingMode is a sketch-wide global rather than per-shape, so it is read directly.
 boolean sidePanelFrameAvailable(ShapeSpec s) {
-  if (s == null) return false;
-  return !s.perEdgeMode && !s.cuboidMode && !s.hollowMode && !kreslingMode && s.nSides >= 3;
+  if (s == null || s.hollowMode || kreslingMode) return false;
+  if (s.cuboidMode) return s.nSides == 4;
+  return !s.perEdgeMode && s.nSides >= 3;
+}
+
+// True when the loaded strip is a cuboid's, whose panels differ from one another.
+boolean sidePanelsAreCuboid() {
+  return lidIsRect() && edgeSlantH_px != null;
 }
 
 // ---------------------------------------------------------------------------
@@ -70,17 +82,21 @@ int sidePanelCount() {
   return max(3, nSides);
 }
 
-// The panel's two parallel edges, as drawn flat. Bottom = the prism's bottom lid edge.
-float sidePanelBottomEdgePx() { return cellBaseL_px; }
-float sidePanelTopEdgePx()    { return cellTopL_px;  }
+// Panel i's two parallel edges, as drawn flat. Bottom = the prism's bottom lid edge.
+float sidePanelBottomEdgePx(int i) { return sidePanelsAreCuboid() ? edgeBot_px[i] : cellBaseL_px; }
+float sidePanelTopEdgePx(int i)    { return sidePanelsAreCuboid() ? edgeTop_px[i] : cellTopL_px;  }
 
-// Panel height as DRAWN FLAT (the slant height). See the header note on frustums.
-float sidePanelHeightPx() { return cylinderH_px; }
+// Panel i's height as DRAWN FLAT (the slant height). See the header note on frustums.
+// A split cuboid strip draws every panel at panel 0's height (drawTrapezoidsPerEdge_Range).
+float sidePanelHeightPx(int i) {
+  if (!sidePanelsAreCuboid()) return cylinderH_px;
+  return edgeSlantH_px[(splitStrip && sidePanelCount() >= 4) ? 0 : i];
+}
 
-// Length of the median line -- the panel's width at half height, and the widest useful
+// Length of panel i's median line -- its width at half height, and the widest useful
 // measure for centring something on it.
-float sidePanelMedianPx() {
-  return (sidePanelBottomEdgePx() + sidePanelTopEdgePx()) / 2.0;
+float sidePanelMedianPx(int i) {
+  return (sidePanelBottomEdgePx(i) + sidePanelTopEdgePx(i)) / 2.0;
 }
 
 // ---------------------------------------------------------------------------
@@ -90,29 +106,29 @@ float sidePanelMedianPx() {
 // SF mm -> offset (px) from the PANEL's own origin, which is the panel's bottom-left corner
 // -- exactly where the strip walk in drawTrapezoids() leaves the matrix for that panel.
 // Call this inside that walk (see drawConnectionSlitsOnPanels_Range in Connection.pde).
-PVector sidePanelLocalToPanelPx(PVector localMM) {
-  return new PVector(sidePanelBottomEdgePx() / 2.0 + localMM.x * MM_current,
-                     sidePanelHeightPx()     / 2.0 + localMM.y * MM_current);
+PVector sidePanelLocalToPanelPx(int i, PVector localMM) {
+  return new PVector(sidePanelBottomEdgePx(i) / 2.0 + localMM.x * MM_current,
+                     sidePanelHeightPx(i)     / 2.0 + localMM.y * MM_current);
 }
 
-// The panel outline in SF mm. Same winding as lidPolygonLocalMM(), so pointInPoly() works
+// Panel i's outline in SF mm. Same winding as lidPolygonLocalMM(), so pointInPoly() works
 // on it unchanged.
-PVector[] sidePanelPolygonLocalMM() {
-  float b = sidePanelBottomEdgePx() / 2.0 / MM_current;
-  float t = sidePanelTopEdgePx()    / 2.0 / MM_current;
-  float h = sidePanelHeightPx()     / 2.0 / MM_current;
+PVector[] sidePanelPolygonLocalMM(int i) {
+  float b = sidePanelBottomEdgePx(i) / 2.0 / MM_current;
+  float t = sidePanelTopEdgePx(i)    / 2.0 / MM_current;
+  float h = sidePanelHeightPx(i)     / 2.0 / MM_current;
   return new PVector[] {
     new PVector(-b, -h), new PVector(b, -h), new PVector(t, h), new PVector(-t, h)
   };
 }
 
-// The panel outline inset by a clearance, in SF mm. Unlike a lid, ALL FOUR of a side
+// Panel i's outline inset by a clearance, in SF mm. Unlike a lid, ALL FOUR of a side
 // panel's boundaries are fold lines: a slit ring that reaches one ruins the fold, so the
 // fit test uses this rather than the raw outline.
-PVector[] sidePanelPolygonLocalMM(float clearanceMM) {
-  float b = sidePanelBottomEdgePx() / 2.0 / MM_current - clearanceMM;
-  float t = sidePanelTopEdgePx()    / 2.0 / MM_current - clearanceMM;
-  float h = sidePanelHeightPx()     / 2.0 / MM_current - clearanceMM;
+PVector[] sidePanelPolygonLocalMM(int i, float clearanceMM) {
+  float b = sidePanelBottomEdgePx(i) / 2.0 / MM_current - clearanceMM;
+  float t = sidePanelTopEdgePx(i)    / 2.0 / MM_current - clearanceMM;
+  float h = sidePanelHeightPx(i)     / 2.0 / MM_current - clearanceMM;
   b = max(b, 0.01);
   t = max(t, 0.01);
   h = max(h, 0.01);
@@ -176,11 +192,12 @@ void _fillSidePanelPoses(SidePanelPose[] out, int panelStart, int panelEnd,
 
 // Every panel's pose, split strip included. Index i of the result is panel i.
 SidePanelPose[] sidePanelPosesPx() {
+  if (sidePanelsAreCuboid()) return cuboidPanelPosesPx();
   int n = sidePanelCount();
   SidePanelPose[] out = new SidePanelPose[n];
-  float topLen = sidePanelTopEdgePx();
-  float botLen = sidePanelBottomEdgePx();
-  float h      = sidePanelHeightPx();
+  float topLen = sidePanelTopEdgePx(0);
+  float botLen = sidePanelBottomEdgePx(0);
+  float h      = sidePanelHeightPx(0);
 
   boolean split = splitStrip && n >= 4;
   if (!split) {
@@ -207,7 +224,7 @@ SidePanelPose[] sidePanelPosesPx() {
 // drawTrapezoidsPerEdge(): each panel turns by its own height, and the median midpoint is
 // still (bottom/2, h/2) because every panel is isosceles. A split strip is drawn at panel
 // 0's height throughout (drawTrapezoidsPerEdge_Range), so it is replayed at that height.
-// The rest of this file still refuses cuboids; only the rig cutouts use this.
+// sidePanelPosesPx() hands this out for a cuboid, so connections and rig cutouts share it.
 SidePanelPose[] cuboidPanelPosesPx() {
   int n = min(edgeTop_px.length, min(edgeBot_px.length, edgeSlantH_px.length));
   SidePanelPose[] out = new SidePanelPose[n];
@@ -280,6 +297,7 @@ PVector sidePanelPatternToLocalMM(SidePanelPose pose, float xMM, float yMM) {
 // lengths are kept because the 3D panel and the flat panel can differ slightly on a frustum
 // (see the header).
 class SidePanelBasis {
+  int index;        // which panel
   PVector c;        // median midpoint -- SF (0,0)
   PVector u, v, n;  // unit axes: along the median, up the panel, outward
   float medianPx;   // full median length
@@ -302,6 +320,7 @@ SidePanelBasis sidePanelBasis3D(PVector[] botVerts, PVector[] topVerts, int i) {
   PVector T0 = topVerts[i], T1 = topVerts[j];
 
   SidePanelBasis b = new SidePanelBasis();
+  b.index = i;
   b.c = new PVector((B0.x + B1.x + T0.x + T1.x) / 4.0,
                     (B0.y + B1.y + T0.y + T1.y) / 4.0,
                     (B0.z + B1.z + T0.z + T1.z) / 4.0);
@@ -335,12 +354,14 @@ SidePanelBasis sidePanelBasis3D(int i) {
 }
 
 // How much of a millimetre of SF v is worth in the 3D preview. The flat panel is drawn
-// cylinderH_px tall; the 3D panel's real slant may differ slightly on a frustum, so v is
-// carried across as a fraction of the panel's height rather than as raw length. 1.0 for a
+// sidePanelHeightPx() tall; the 3D panel's real slant may differ slightly on a frustum, so v
+// is carried across as a fraction of the panel's height rather than as raw length. 1.0 for a
 // right prism.
 float sidePanelVScale3D(SidePanelBasis b) {
-  if (b == null || cylinderH_px <= 0) return 1.0;
-  return b.slantPx / cylinderH_px;
+  if (b == null) return 1.0;
+  float flatH = sidePanelHeightPx(b.index);
+  if (flatH <= 0) return 1.0;
+  return b.slantPx / flatH;
 }
 
 // SF mm -> a point on that panel, in the shape's own local 3D frame (px).

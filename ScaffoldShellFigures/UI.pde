@@ -6,7 +6,8 @@
 //   - integer sliders, named int_*, rounded into their int field;
 //   - buttons, named btn*, so ControlP5 never auto-calls a method of the same name while the
 //     UI is still being built;
-//   - the rig sliders, named rig_*, which edit whichever rig is selected rather than a field.
+//   - the rig sliders, named rig_*, which edit whichever rig is selected rather than a field;
+//   - btnHold, which switches the selected rig between posts and a snap-fit.
 //
 // Section headers and the rig counter are not controllers: drawSidebar() paints them at the
 // y positions setupUI() recorded.
@@ -40,6 +41,8 @@ void setupUI() {
   slider("bottomDiameter", "Bottom diameter (mm)", 5, 200, 1, bottomDiameter);
   slider("shellHeight",    "Height (mm)",          5, 200, 1, shellHeight);
   toggleRow("showTopLid", "Top lid", "showBottomLid", "Bottom lid");
+  toggleRow("showInnerFlaps", "Inner flaps (glue tabs)", null, null);
+  slider("tabDepth", "Tab depth (mm)", 0, 30, 1, tabDepth);
 
   header("Scaffold");
   slider("strutRadius",  "Strut radius (mm)",  0.3, 4, 2, strutRadius);
@@ -47,6 +50,7 @@ void setupUI() {
   slider("strutSpacing", "Strut spacing (mm)", 2, 60, 1, strutSpacing);
   slider("wallFlapLength", "Wall flap length (mm)", 0, 20, 1, wallFlapLength);
   toggleRow("dualStruts", "Two posts per rig face", null, null);
+  toggleRow("highlightHalfSections", "Half-sections in blue", null, null);
 
   header("Component rigs");
   rigRowY = uiY;
@@ -55,7 +59,8 @@ void setupUI() {
   button("btnPrevRig",   "<",      UI_X + 130, uiY, 24);
   button("btnNextRig",   ">",      UI_X + 158, uiY, 24);
   uiY += UI_ROW + 4;
-  button("btnPreset", "Preset: Custom", UI_X, uiY, UI_SLIDER_W + 32);
+  button("btnPreset", "Preset: Custom", UI_X, uiY, 170);
+  button("btnHold",   "Hold: Posts",    UI_X + 176, uiY, 96);
   uiY += UI_ROW + 4;
   for (int j = 0; j < RIG_NPARAM; j++) {
     String unit = j == 6 ? " (deg)" : " (mm)";
@@ -67,14 +72,13 @@ void setupUI() {
   slider("overlayAlpha", "Overlay opacity", 0, 255, 0, overlayAlpha);
   slider("edgeWeight",   "Edge weight",     0.25, 4, 2, edgeWeight);
   toggleRow("orthoView", "Orthographic", "showLabels", "Panel letters");
-  button("btnResetView", "Reset view (R)", UI_X, uiY, 110);
-  uiY += UI_ROW + 4;
+  button("btnResetView", "Reset view (R)", UI_X + 150, uiY - 2, 110);
+  toggleRow("showDimensions", "Dimensions (D)", null, null);
 
   header("Export");
   intSlider("exportScale", "PNG scale (x)", 1, 6, exportScale);
+  button("btnSavePng", "Save PNG (S)", UI_X + 170, uiY - 2, 100);
   toggleRow("transparentBg", "Transparent background", null, null);
-  button("btnSavePng", "Save PNG (S)", UI_X, uiY, 110);
-  uiY += UI_ROW + 4;
 
   syncRigControls();
 }
@@ -159,6 +163,12 @@ void controlEvent(ControlEvent e) {
     syncRigControls();
   } else if (name.equals("btnPreset")) {
     cyclePreset();
+  } else if (name.equals("btnHold")) {
+    if (!rigs.isEmpty()) {
+      Rig r = rigs.get(selectedRig);
+      r.holdMode = r.holdMode == RIG_HOLD_SNAP ? RIG_HOLD_POSTS : RIG_HOLD_SNAP;
+    }
+    syncRigControls();
   } else if (name.equals("btnResetView")) {
     resetView();
   } else if (name.equals("btnSavePng")) {
@@ -210,6 +220,7 @@ void syncRigControls() {
   }
   syncingRig = false;
   cp5.getController("btnPreset").setVisible(any);
+  cp5.getController("btnHold").setVisible(any);
   cp5.getController("btnRemoveRig").setVisible(any);
   cp5.getController("btnPrevRig").setVisible(rigs.size() > 1);
   cp5.getController("btnNextRig").setVisible(rigs.size() > 1);
@@ -219,7 +230,9 @@ void syncRigControls() {
 
 void updatePresetLabel() {
   if (rigs.isEmpty()) return;
-  cp5.getController("btnPreset").setCaptionLabel("Preset: " + rigs.get(selectedRig).preset + "  >");
+  Rig r = rigs.get(selectedRig);
+  cp5.getController("btnPreset").setCaptionLabel("Preset: " + r.preset + "  >");
+  cp5.getController("btnHold").setCaptionLabel("Hold: " + RIG_HOLD_NAMES[r.holdMode]);
 }
 
 // ---------------------------------------------------------------------------
@@ -249,7 +262,7 @@ void drawSidebar(FrameGeometry fg) {
 
   textAlign(LEFT, BOTTOM);
   fill(CLR_TEXT_MUTED);
-  text("Drag: orbit   Right/Shift-drag: pan   Wheel: zoom\nR reset   O ortho   H hide UI   S save", UI_X, height - 30);
+  text("Drag: orbit   Right/Shift-drag: pan   Wheel: zoom\nR reset  O ortho  D dimensions  H hide UI  S save", UI_X, height - 30);
   if (statusLine.length() > 0) {
     fill(CLR_TEXT);
     text(statusLine, UI_X, height - 12);

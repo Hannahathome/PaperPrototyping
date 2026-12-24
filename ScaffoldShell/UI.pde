@@ -51,6 +51,7 @@ Slider sTessDensity;
 // Hollow mode controls
 Toggle tHollowMode;
 Slider sWallThickness;
+Slider sInnerDepth;
 
 // Inner shape controls (for donut lids)
 Toggle tEnableInnerShape;
@@ -115,7 +116,8 @@ final int ADV_HEADER_H = 26;
 
 // Where the sliders begin, measured from the bottom of the toolbar. The header row now
 // carries Reset / Load JSON, which freed ~90px that used to sit above this.
-final int SHAPE_STACK_TOP = 124;
+// 136 leaves a gap between the shape +/- buttons and the NUMBER OF SIDES caption under them.
+final int SHAPE_STACK_TOP = 136;
 
 // First row of the advanced toggle grid.
 float advancedGroupTop() { return advancedHeaderY() + ADV_HEADER_H + 6; }
@@ -137,6 +139,11 @@ final int PAGE_SIZE_BLOCK_H = 66;
 // Extra breathing room between the "2D VIEW POSITIONING" header and the pattern-offset
 // sliders (and everything below them) on the print Placement panel.
 final int PLACEMENT_TOP_GAP = 24;
+
+// Print sub-tabs: Placement, Cutouts, Base. Workshop mode has no base plate.
+int printTabCount() {
+  return workshopMode ? 2 : 3;
+}
 
 // Base Y for the print placement controls. In workshop mode the PAGE SIZE section is
 // hidden, so everything below it shifts up by the section's height.
@@ -199,7 +206,8 @@ Toggle tView3D;
 Toggle tShowDistances;   // Distance/dimension overlay toggle (bottom bar)
 
 //--RH-- Fiducial Marker Controls
-Toggle tEnableMarkers;
+Toggle tMarkerTop;          // Markers on the selected shape's top lid
+Toggle tMarkerBot;          // ... and on its bottom lid
 Toggle tAutoMarkerIDs;      // Auto-increment marker IDs across all shapes
 Toggle tMarkerFreePlace;   // Drag markers freely on the lid
 Numberbox m_idNumbox;
@@ -215,7 +223,7 @@ Toggle tFreePlacement;      // Free placement drag toggle
 Button btnResetPlacement;   // Reset free placement to grid
 Textfield tfMarkerID;
 Textfield tfMarkerSize;
-boolean markersEnabled = false;
+int markerLids = 0;   // mirrors selectedShape.markerLids: MARKER_LID_TOP | MARKER_LID_BOT
 boolean autoMarkerIDs  = false;  // When true, IDs are auto-assigned sequentially across all shapes
 //--RH--
 
@@ -546,7 +554,7 @@ void initShapeUI() {
   tHidePanelFolds = cp5__prism.addToggle("ui_hide_panel_folds")
     .setPosition(x, y)
     .setSize(22, 22)
-    .setLabel("Hide panel folds")
+    .setLabel("Round shape")   // no folds between the panels: see the hint drawn beside it
     .setColorLabel(color(0))
     .setValue(uiHidePanelFolds ? 1 : 0);
   tHidePanelFolds.getCaptionLabel()
@@ -583,7 +591,7 @@ void initShapeUI() {
   tHollowMode = cp5__prism.addToggle("ui_hollow_mode")
     .setPosition(x, y)
     .setSize(22, 22)
-    .setLabel("Hollow / double wall")
+    .setLabel("Hollow shape")
     .setColorLabel(color(0))
     .setValue(hollowMode ? 1 : 0);
   tHollowMode.getCaptionLabel()
@@ -653,6 +661,23 @@ void initShapeUI() {
     .align(ControlP5.LEFT, ControlP5.BOTTOM_OUTSIDE)
     .setPaddingX(0);
   sWallThickness.setVisible(hollowMode);
+  y += row;
+
+  // Inner wall depth (shown when hollow mode is enabled): less than the full height makes a
+  // recess in the top, with its own floor and a whole bottom lid. See hollowRecess().
+  sInnerDepth = cp5__prism.addSlider("ui_inner_depth")
+    .setPosition(x, y)
+    .setSize(w, h)
+    .setLabel("Inner wall depth (mm)")
+    .setColorLabel(color(0))
+    .setRange(INNER_WALL_DEPTH_MIN_MM, max(INNER_WALL_DEPTH_MIN_MM + 1, cylinderHeight))
+    .setValue(innerWallDepth > 0 ? innerWallDepth : cylinderHeight)
+    .setDecimalPrecision(1);
+  sInnerDepth.getCaptionLabel()
+    .setFont(uiFont(12))
+    .align(ControlP5.LEFT, ControlP5.BOTTOM_OUTSIDE)
+    .setPaddingX(0);
+  sInnerDepth.setVisible(hollowMode);
   y += row;
   
   // --- INNER SHAPE CONTROLS (for donut lids with different inner polygon) ---
@@ -1315,16 +1340,9 @@ void initShapeUI() {
   int wantMarkerSize = Marker_Size;
   int wantMarkerGrid = markerGrid;
 
-  tEnableMarkers = cp5__prism.addToggle("enable_markers_toggle")
-    .setPosition(-1000, -1000)
-    .setSize(22, 22)
-    .setLabel("Enable markers")
-    .setColorLabel(color(0))
-    .setValue(false);
-  tEnableMarkers.getCaptionLabel()
-    .setFont(uiFont(12))
-    .align(ControlP5.LEFT, ControlP5.CENTER)
-    .setPaddingX(31);
+  // Which lids of the selected shape carry markers. Neither ticked = the shape is untracked.
+  tMarkerTop = addMarkerLidToggle("marker_top_toggle", "Top");
+  tMarkerBot = addMarkerLidToggle("marker_bot_toggle", "Bottom");
   
   m_idNumbox = cp5__prism.addNumberbox("marker_id_start")
     .setPosition(-1000, -1000)
@@ -1577,6 +1595,7 @@ void updateKreslingFoldHeightRange() {
   float lo = 5;
   float hi = max(lo + 1, kreslingFoldHeightMax());
   sKreslingUnits.setRange(lo, hi);
+  captionBelow(sKreslingUnits);
   kreslingFoldHeight = constrain(kreslingFoldHeight, lo, hi);
   boolean prevSync = _syncingUI;
   _syncingUI = true;
@@ -1600,17 +1619,23 @@ void updateSidebarControlsVisibility() {
   if (tLock != null) tLock.setVisible(shapeVisible);
   // The advanced group is behind a disclosure — everything in it is hidden while it is closed.
   boolean adv = shapeVisible && advancedOpen;
-  // Kresling is its own mode — hide the other strip options that don't apply to it
+  // ADVANCED SHAPES: Round shape, Hollow shape, Kresling. Kresling is its own mode — hide
+  // the other shape options that don't apply to it.
   if (tHidePanelFolds != null) tHidePanelFolds.setVisible(adv && !kreslingMode);
-  // Light gray cutting lines is hidden in workshop mode (and in Kresling mode)
-  if (tLightGrayCutLines != null) tLightGrayCutLines.setVisible(adv && !workshopMode && !kreslingMode);
-  if (tSplitStrip != null) tSplitStrip.setVisible(adv && !kreslingMode);
-  if (tKresling != null) tKresling.setVisible(adv);
+  // Light gray cut lines now lives on the Texture tab, as a hand-drawn switch beside Texture
+  // bleed (SidebarPanel.drawTextureBleedToggle()); this toggle only holds the state.
+  if (tLightGrayCutLines != null) {
+    tLightGrayCutLines.setVisible(false);
+    tLightGrayCutLines.setPosition(-1000, -1000);
+  }
+  // Split strip is on Print > Placement now; placed with the repeats further down.
+  if (tKresling != null) tKresling.setVisible(adv && !workshopMode);
   if (sKreslingUnits != null) sKreslingUnits.setVisible(adv && kreslingMode);
   if (sKreslingSegments != null) sKreslingSegments.setVisible(adv && kreslingMode);
-  // Hollow / double-wall mode is hidden in workshop mode (and in Kresling mode)
-  if (tHollowMode != null) tHollowMode.setVisible(adv && !workshopMode && !kreslingMode);
+  // Hollow shape: in workshop mode too; not in Kresling mode
+  if (tHollowMode != null) tHollowMode.setVisible(adv && !kreslingMode);
   if (sWallThickness != null) sWallThickness.setVisible(adv && hollowMode);
+  if (sInnerDepth != null) sInnerDepth.setVisible(adv && hollowMode);
   if (tEnableInnerShape != null) tEnableInnerShape.setVisible(adv && hollowMode);
   if (sInnerSides != null) sInnerSides.setVisible(adv && hollowMode && enableInnerShape);
   if (sInnerScale != null) sInnerScale.setVisible(adv && hollowMode && enableInnerShape);
@@ -1618,7 +1643,9 @@ void updateSidebarControlsVisibility() {
 
   // The Cuboid toggle sits beside the sides control in the main column, and its X and Y
   // sliders replace the diameters, because once it is on they are the primary size controls.
-  if (tCuboidMode != null) tCuboidMode.setVisible(shapeVisible);
+  // Hidden in workshop mode, unless the shape already is one (a loaded template), so it can
+  // still be switched back.
+  if (tCuboidMode != null) tCuboidMode.setVisible(shapeVisible && cuboidToggleAllowed());
   if (shapeVisible) {
     setCuboidControlsVisible(cuboidMode);
   } else {
@@ -1883,6 +1910,13 @@ void updateSidebarControlsVisibility() {
       btnInnerWallRight.setPosition(-1000, -1000);
       btnInnerWallUp.setPosition(-1000, -1000);
       btnInnerWallDown.setPosition(-1000, -1000);
+      // The split halves' d-pads too: they are only managed while Placement shows, so
+      // without this they stayed on screen over every other tab.
+      if (btnHalf1Left != null) {
+        Button[] halves = { btnHalf1Left, btnHalf1Right, btnHalf1Up, btnHalf1Down, btnHalf1Rotate,
+                            btnHalf2Left, btnHalf2Right, btnHalf2Up, btnHalf2Down, btnHalf2Rotate };
+        for (Button b : halves) { b.setVisible(false); b.setPosition(-1000, -1000); }
+      }
     }
   }  // end if (btnTopLidLeft != null)
   
@@ -1918,6 +1952,13 @@ void updateSidebarControlsVisibility() {
     } else {
       tfNRep.setPosition(-1000, -1000);
     }
+  }
+  // Split strip in half: how the strip is laid out on the page, so it sits with the repeats.
+  // Kresling needs the single strip.
+  if (tSplitStrip != null) {
+    boolean vis = printVisible && !kreslingMode;
+    tSplitStrip.setVisible(vis);
+    tSplitStrip.setPosition(vis ? SIDEBAR_PADDING : -1000, vis ? freePlaceY + 44 : -1000);
   }
   
   // Cutout controls (visible in Print tab, Cutouts sub-tab only)
@@ -1961,7 +2002,8 @@ void updateSidebarControlsVisibility() {
     float tx   = SIDEBAR_PADDING;
     float ty   = trackBaseY();
     float numX = tx + TRACK_LABEL_W;          // numbers align in a column, labels to their left
-    trackPlace(tEnableMarkers,   trackVisible, tx,        ty + TRACK_ROW_ENABLE);
+    trackPlace(tMarkerTop,       trackVisible, tx,                       ty + TRACK_ROW_LIDBTN);
+    trackPlace(tMarkerBot,       trackVisible, tx + TRACK_LIDBTN_W + 6,  ty + TRACK_ROW_LIDBTN);
     trackPlace(m_idNumbox,       trackVisible, numX,      ty + TRACK_ROW_ID);
     trackPlace(tfMarkerID,       trackVisible, numX + 78, ty + TRACK_ROW_ID + 2);
     trackPlace(m_sizeNumbox,     trackVisible, numX,      ty + TRACK_ROW_SIZE);
@@ -2257,6 +2299,7 @@ void controlEvent(ControlEvent e) {
     splitStrip = tSplitStrip.getState();
     setParams(false);
     if (shapes != null && selectedShapeIdx < shapes.size()) saveGlobalsTo(shapes.get(selectedShapeIdx));
+    updateSidebarControlsVisibility();   // the halves' d-pads appear above it, and it moves down
     redraw();
     return;
   }
@@ -2295,6 +2338,8 @@ void controlEvent(ControlEvent e) {
     // Toggle visibility of hollow mode sliders (only if in Shape tab)
     boolean shapeVisible = (sidebar.activeMainTab == MAIN_TAB_SHAPE);
     if (sWallThickness != null) sWallThickness.setVisible(hollowMode && shapeVisible);
+    if (sInnerDepth != null) sInnerDepth.setVisible(hollowMode && shapeVisible);
+    refreshInnerDepthSlider();
     if (tEnableInnerShape != null) tEnableInnerShape.setVisible(hollowMode && shapeVisible);
     if (sInnerSides != null) sInnerSides.setVisible(hollowMode && enableInnerShape && shapeVisible);
     if (sInnerScale != null) sInnerScale.setVisible(hollowMode && enableInnerShape && shapeVisible);
@@ -2303,6 +2348,7 @@ void controlEvent(ControlEvent e) {
     if (hollowMode && !validateHollowModeParameters()) {
       println("[WARNING] Hollow mode parameters are invalid for current geometry");
     }
+    layoutSecondaryToggles();   // place the sliders just shown under the toggle grid
     setParams(false);
     if (shapes != null && selectedShapeIdx < shapes.size()) saveGlobalsTo(shapes.get(selectedShapeIdx));
     redraw();
@@ -2320,6 +2366,16 @@ void controlEvent(ControlEvent e) {
     return;
   }
   
+  if (e.isFrom(sInnerDepth)) {
+    float v = sInnerDepth.getValue();
+    // All the way up is the full height: a fully hollow shape, as before this slider existed.
+    innerWallDepth = (v >= cylinderHeight - 0.05) ? 0 : max(INNER_WALL_DEPTH_MIN_MM, v);
+    setParams(false);
+    if (shapes != null && selectedShapeIdx < shapes.size()) saveGlobalsTo(shapes.get(selectedShapeIdx));
+    redraw();
+    return;
+  }
+
   // --- Inner Shape Events ---
   if (e.isFrom(tEnableInnerShape)) {
     enableInnerShape = tEnableInnerShape.getState();
@@ -2328,6 +2384,7 @@ void controlEvent(ControlEvent e) {
     if (sInnerSides != null) sInnerSides.setVisible(hollowMode && enableInnerShape && shapeVisible);
     if (sInnerScale != null) sInnerScale.setVisible(hollowMode && enableInnerShape && shapeVisible);
     if (sInnerRotation != null) sInnerRotation.setVisible(hollowMode && enableInnerShape && shapeVisible);
+    layoutSecondaryToggles();
     setParams(false);
     if (shapes != null && selectedShapeIdx < shapes.size()) saveGlobalsTo(shapes.get(selectedShapeIdx));
     redraw();
@@ -2586,9 +2643,12 @@ void controlEvent(ControlEvent e) {
   }
   
   //--RH-- Fiducial Marker Event Handlers
-  if (e.isFrom(tEnableMarkers)) {
-    markersEnabled = tEnableMarkers.getState();
-    if (markersEnabled && m == null) {
+  if (e.isFrom(tMarkerTop) || e.isFrom(tMarkerBot)) {
+    markerLids = (tMarkerTop.getState() ? MARKER_LID_TOP : 0)
+               | (tMarkerBot.getState() ? MARKER_LID_BOT : 0);
+    if (shapes != null && selectedShapeIdx >= 0 && selectedShapeIdx < shapes.size())
+      shapes.get(selectedShapeIdx).markerLids = markerLids;
+    if (markerLids != 0 && m == null) {
       // Lazy load markers when first enabled
       initMarkers("aruco1024_px.png");
     }
@@ -2776,6 +2836,7 @@ void syncUIToSelectedShape() {
     if (sKreslingSegments != null) sKreslingSegments.setValue(kreslingSegments);
     if (tHollowMode    != null) tHollowMode.setValue(hollowMode ? 1 : 0);
     if (sWallThickness != null) sWallThickness.setValue(wallThickness);
+    refreshInnerDepthSlider();
     if (tEnableInnerShape != null) tEnableInnerShape.setValue(enableInnerShape ? 1 : 0);
     if (sInnerSides    != null) sInnerSides.setValue(nSidesInner);
     if (sInnerScale    != null) sInnerScale.setValue(innerShapeScale);
@@ -2800,6 +2861,8 @@ void syncUIToSelectedShape() {
     // Marker ID (per-shape)
     if (m_idNumbox != null) m_idNumbox.setValue(_ss.markerStartIndex);
     if (tfMarkerID != null) tfMarkerID.setText(str(_ss.markerStartIndex));
+    if (tMarkerTop != null) tMarkerTop.setState((_ss.markerLids & MARKER_LID_TOP) != 0);
+    if (tMarkerBot != null) tMarkerBot.setState((_ss.markerLids & MARKER_LID_BOT) != 0);
     // Lid offsets
     if (sLidOffsetX != null) sLidOffsetX.setValue(uiLidOffsetX);
     if (sLidOffsetY != null) sLidOffsetY.setValue(uiLidOffsetY);
@@ -2839,18 +2902,41 @@ void setAdvancedVisible(boolean visible) {
 // so every offset lives here and both read it. Hard-coding either side is how a label ends
 // up next to the wrong box after a font change.
 final float TRACK_LABEL_W  = 150;   // label column width
-final float TRACK_ROW_ENABLE = 0;
-final float TRACK_ROW_ID     = 44;
-final float TRACK_ROW_SIZE   = 88;
-final float TRACK_ROW_GRID   = 132;
-final float TRACK_ROW_AUTO   = 186;
-final float TRACK_ROW_FREE   = 228;
+final float TRACK_ROW_ENABLE = 0;    // "ADD MARKERS TO LID" heading...
+final float TRACK_ROW_LIDBTN = 20;   // ...and its Top / Bottom buttons under it
+final float TRACK_LIDBTN_W   = 110;
+final float TRACK_LIDBTN_H   = 26;
+final float TRACK_ROW_ID     = 64;
+final float TRACK_ROW_SIZE   = 108;
+final float TRACK_ROW_GRID   = 152;
+final float TRACK_ROW_AUTO   = 206;
+final float TRACK_ROW_FREE   = 248;
 
 // Top of the Tracking control stack: below the header, the sub-tab row, the section heading
-// and its note.
+// and its one-line note.
 float trackBaseY() {
   return (sidebar != null ? sidebar.contentY : TOOLBAR_HEIGHT)
-       + SIDEBAR_PADDING + 44 + 31 + SIDEBAR_PADDING + 44;
+       + SIDEBAR_PADDING + 44 + 31 + SIDEBAR_PADDING + 40;
+}
+
+// One of the two marker-lid toggles, built off-screen like the rest of the Tracking stack.
+// Drawn as a button with its caption inside it -- blue when that lid carries markers -- in
+// the colours of the Tab length buttons on the Shape tab.
+Toggle addMarkerLidToggle(String name, String label) {
+  Toggle t = cp5__prism.addToggle(name)
+    .setPosition(-1000, -1000)
+    .setSize((int) TRACK_LIDBTN_W, (int) TRACK_LIDBTN_H)
+    .setLabel(label)
+    .setColorBackground(color(100, 100, 110))
+    .setColorForeground(color(120, 120, 130))
+    .setColorActive(color(50, 150, 255))
+    .setColorLabel(color(255))
+    .setValue(false);
+  t.getCaptionLabel()
+    .setFont(uiFont(12))
+    .align(ControlP5.CENTER, ControlP5.CENTER)
+    .setPaddingX(0);
+  return t;
 }
 
 // Show a Tracking control at (x, y), or park it off-screen when the tab is not open.
@@ -3314,8 +3400,29 @@ void applyToModel() {
 
   // Keep the Kresling fold-height slider within the shape's valid (shear-producing) range
   updateKreslingFoldHeightRange();
+  // and the inner wall's depth within the shape's height
+  refreshInnerDepthSlider();
 
   redraw();
+}
+
+// The inner wall depth slider runs up to the shape's height; at the top it means the full
+// height, a fully hollow shape (innerWallDepth = 0). Quietly, so it does not fire an event.
+void refreshInnerDepthSlider() {
+  if (sInnerDepth == null) return;
+  float hMax = max(INNER_WALL_DEPTH_MIN_MM + 1, cylinderHeight);
+  boolean prev = _syncingUI;
+  _syncingUI = true;
+  sInnerDepth.setRange(INNER_WALL_DEPTH_MIN_MM, hMax);
+  sInnerDepth.setValue(innerWallDepth > 0 ? min(innerWallDepth, hMax) : hMax);
+  captionBelow(sInnerDepth);
+  _syncingUI = prev;
+}
+
+// ControlP5's setRange() puts a slider's caption back to its default spot, right of the
+// bar, so a slider whose range is changed after it is built needs it put underneath again.
+void captionBelow(Slider s) {
+  s.getCaptionLabel().align(ControlP5.LEFT, ControlP5.BOTTOM_OUTSIDE).setPaddingX(0);
 }
 
 /* View preset helper functions (commented out for now - future reference)
@@ -3528,8 +3635,8 @@ void layoutSecondaryToggles() {
   // A toggle whose caption is too wide for half the column takes a full row instead of running
   // into its neighbour. ControlP5's getWidth() is just the 22px box, so the caption has to be
   // measured from its text.
-  controlP5.Toggle[] advToggles = {
-    tHidePanelFolds, tLightGrayCutLines, tSplitStrip, tHollowMode, tKresling };
+  // ADVANCED SHAPES. Light gray cut lines went to the Texture tab, Split strip to Print.
+  controlP5.Toggle[] advToggles = { tHidePanelFolds, tHollowMode, tKresling };
   float colW = (LEFT_SIDEBAR_WIDTH - 2 * SIDEBAR_PADDING) / 2.0;
   int gridRow = 0, gridCol = 0;
   for (int i = 0; i < advToggles.length; i++) {
@@ -3537,7 +3644,8 @@ void layoutSecondaryToggles() {
     if (t == null || !t.isVisible()) continue;
     String cap = t.getCaptionLabel().getText();
     float estW = ADV_CAPTION_PAD + (cap == null ? 0 : cap.length() * advCaptionCharW());
-    boolean fullRow = estW > colW - 8;
+    // Round shape has its hint written after its caption, so it takes the whole row.
+    boolean fullRow = estW > colW - 8 || t == tHidePanelFolds;
 
     if (fullRow && gridCol != 0) { gridRow++; gridCol = 0; }
     t.setPosition(gridCol == 0 ? col1X : col2X, startY + gridRow * gridRowH);
@@ -3548,15 +3656,23 @@ void layoutSecondaryToggles() {
   int gridRows = gridRow + (gridCol > 0 ? 1 : 0);
 
   // Sub-controls stacked in a single column below the grid, only when their parent is on.
+  // A slider's caption hangs below its 20px bar, so a slider needs more than a toggle.
   float y = startY + gridRows * gridRowH + 8;
-  if (sKreslingUnits    != null && sKreslingUnits.isVisible())    { sKreslingUnits.setPosition(col1X, y);    y += row; }
-  if (sKreslingSegments != null && sKreslingSegments.isVisible()) { sKreslingSegments.setPosition(col1X, y); y += row; }
-  if (sWallThickness    != null && sWallThickness.isVisible())    { sWallThickness.setPosition(col1X, y);    y += row; }
-  if (tEnableInnerShape != null && tEnableInnerShape.isVisible()) { tEnableInnerShape.setPosition(col1X, y); y += row; }
-  if (sInnerSides       != null && sInnerSides.isVisible())       { sInnerSides.setPosition(col1X, y);       y += row; }
-  if (sInnerScale       != null && sInnerScale.isVisible())       { sInnerScale.setPosition(col1X, y);       y += row; }
-  if (sInnerRotation    != null && sInnerRotation.isVisible())    { sInnerRotation.setPosition(col1X, y);    y += row; }
+  int sliderRow = row + 16;
+  if (sKreslingUnits    != null && sKreslingUnits.isVisible())    { sKreslingUnits.setPosition(col1X, y);    y += sliderRow; }
+  if (sKreslingSegments != null && sKreslingSegments.isVisible()) { sKreslingSegments.setPosition(col1X, y); y += sliderRow; }
+  if (sWallThickness    != null && sWallThickness.isVisible())    { sWallThickness.setPosition(col1X, y);    y += sliderRow; }
+  if (sInnerDepth       != null && sInnerDepth.isVisible())       { sInnerDepth.setPosition(col1X, y);       y += sliderRow; }
+  if (tEnableInnerShape != null && tEnableInnerShape.isVisible()) { tEnableInnerShape.setPosition(col1X, y); y += row + 4; }
+  if (sInnerSides       != null && sInnerSides.isVisible())       { sInnerSides.setPosition(col1X, y);       y += sliderRow; }
+  if (sInnerScale       != null && sInnerScale.isVisible())       { sInnerScale.setPosition(col1X, y);       y += sliderRow; }
+  if (sInnerRotation    != null && sInnerRotation.isVisible())    { sInnerRotation.setPosition(col1X, y);    y += sliderRow; }
   shapeStackBottomY = y;
+}
+
+// Workshop mode keeps cuboids out of reach, except to switch one off.
+boolean cuboidToggleAllowed() {
+  return !workshopMode || cuboidMode;
 }
 
 void setCuboidControlsVisible(boolean vis) {
@@ -3571,7 +3687,7 @@ void setCuboidControlsVisible(boolean vis) {
   if (tfCubBotLen != null) tfCubBotLen.setVisible(show);
   if (tfCubBotWid != null) tfCubBotWid.setVisible(show);
   if (tCubRatioLock != null) tCubRatioLock.setVisible(show);
-  if (tCuboidMode != null) tCuboidMode.setVisible(inShapeTab);
+  if (tCuboidMode != null) tCuboidMode.setVisible(inShapeTab && cuboidToggleAllowed());
   // Hide the diameter sliders, and the sides control, when cuboid mode is on
   boolean showDiam = !vis && inShapeTab;
   if (sTopSize != null) sTopSize.setVisible(showDiam);

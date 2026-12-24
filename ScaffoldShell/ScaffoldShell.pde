@@ -24,8 +24,10 @@ int markerGrid = 1;     // markers per side (NxN grid) — >1 tiles multiple mar
 // Free-placement of markers: per-marker CENTRE offset (mm) from the lid centre. Initialised
 // to the grid layout; the user can drag each marker when markerFreePlace is on.
 ArrayList<PVector> markerOffsets = new ArrayList<PVector>();
+ArrayList<PVector> markerOffsetsBot = new ArrayList<PVector>();   // the same, for the bottom lid
 boolean markerFreePlace = false;
 int draggedMarkerIdx = -1;
+boolean draggedMarkerTop = true;   // which lid's list draggedMarkerIdx indexes
 PVector markerDragOffset = new PVector();
 int nRep = 1;           // Number of template repeats (mirrors selectedShape.nRep)
 boolean freePlacementMode = true;  // Always use free placement for repeat copies
@@ -118,6 +120,7 @@ void setup() {
   if (FRAME_SELFTEST) frameSelfTestRun();  // frame geometry checks, see FrameSelfTest.pde
   if (TEXTURE_SELFTEST) textureSelfTestRun();  // texture state checks, see TextureSelfTest.pde
   if (PAGES_SELFTEST) pagesSelfTestRun();  // page assignment checks, see PagesSelfTest.pde
+  if (MARKER_SELFTEST) markerSelfTestRun();  // marker lid and ID checks, see MarkerSelfTest.pde
 }
 
 void draw() {
@@ -282,8 +285,8 @@ void drawPageView(int page) {
     PVector bbox = _s.cachedBBox;
     
     for (int rep = 0; rep < _s.nRep; rep++) {
-      if (autoMarkerIDs) { Start_Index = _autoIdx; _autoIdx += max(1, markerGrid*markerGrid); }
-      else Start_Index = _s.markerStartIndex + rep;
+      if (autoMarkerIDs) { Start_Index = _autoIdx; _autoIdx += markerIdsPerCopy(_s); }
+      else Start_Index = _s.markerStartIndex + rep * max(1, markerIdsPerCopy(_s));
       if (repPage(_s, rep) != page) continue;  // after the ID, see Pages.pde
       pushMatrix();
       PVector repOff = repOffset(_s, rep, bbox);
@@ -438,8 +441,9 @@ void drawPlan(boolean img) {
     int nEdges = min(edgeTop_px.length, edgeBot_px.length);
     float hPxPerEdge = cuboidMode && edgeSlantH_px != null ? edgeSlantH_px[0] : cylinderH_px;
 
-    // Scaffold rig cutouts in a cuboid's walls: first in the cut file, on top elsewhere, as
-    // in the uniform strip below.
+    // Connection slits and scaffold rig cutouts in a cuboid's walls: first in the cut file,
+    // on top elsewhere, as in the uniform strip below.
+    if (bExportingCutFile) drawConnectionSlitsOnPanels();
     if (bExportingCutFile) drawRigCutoutsOnPanels();
 
     if (splitStrip && nEdges >= 4) {
@@ -509,6 +513,7 @@ void drawPlan(boolean img) {
       }
       popMatrix();
     }
+    if (!bExportingCutFile) drawConnectionSlitsOnPanels();
     if (!bExportingCutFile) drawRigCutoutsOnPanels();
 
     // Use actual strip height to prevent overlap
@@ -543,10 +548,15 @@ void drawPlan(boolean img) {
         pushStyle();
         fill(shapeColor);
         noStroke();
-        rect(tabDepth_px, tabDepth_px, botLidW, botLidD);
+        float lb = textureBleedPx();   // print bleed past the outline (TextureBleed.pde)
+        rect(tabDepth_px - lb, tabDepth_px - lb, botLidW + 2 * lb, botLidD + 2 * lb);
         popStyle();
       }
+      // Mounting slits for any shape connected to this face — cut before the lid outline.
+      drawConnectionSlits(false);
+      drawChildMateMarks(false);
       drawRectangularLid(botLidW, botLidD, neckDepth_px2, tabInset_bot_px, arrowheadFlare_bot_px);
+      drawLidMarkers(false, img);
       popMatrix();
       popMatrix();
 
@@ -562,23 +572,17 @@ void drawPlan(boolean img) {
         pushStyle();
         fill(shapeColor);
         noStroke();
-        rect(tabDepth_px, tabDepth_px, topLidW, topLidD);
+        float lb = textureBleedPx();   // print bleed past the outline (TextureBleed.pde)
+        rect(tabDepth_px - lb, tabDepth_px - lb, topLidW + 2 * lb, topLidD + 2 * lb);
         popStyle();
       }
+      drawConnectionSlits(true);
       // Scaffold rigs that reach the top lid cut their window here, before the outline.
       drawRigCutoutsOnTopLid();
+      drawChildMateMarks(true);
       drawRectangularLid(topLidW, topLidD, neckDepth_px2, tabInset_top_px, arrowheadFlare_top_px);
+      drawLidMarkers(true, img);
       popMatrix();
-      
-      // Marker on top lid
-      if (markersEnabled && m != null && img) {
-        float centerX = topDimCub.x / 2.0;
-        float centerY = topDimCub.y / 2.0;
-        float mkr_size = ((float)Marker_Size * MM);
-        float mkr_actualsize = mkr_size * (9.0 / 7.0);
-        translate(centerX, centerY);   // grid is centred on the lid
-        drawMarkerGrid(mkr_size, mkr_actualsize, Start_Index, Marker_Pos);
-      }
       popMatrix();
     } else {
       // --- VARIABLE POLYGON LIDS (non-cuboid per-edge mode) ---
@@ -600,6 +604,7 @@ void drawPlan(boolean img) {
         drawSolidColorVarLid(edgeBot_px, shapeColor);
       }
       drawPolygonLidVarHollow(edgeBot_px, neckDepth_px2, tabInset_bot_px, arrowheadFlare_bot_px, false);
+      drawLidMarkers(false, img);
       popMatrix();
       popMatrix();
 
@@ -617,8 +622,19 @@ void drawPlan(boolean img) {
         drawSolidColorVarLid(edgeTop_px, shapeColor);
       }
       drawPolygonLidVarHollow(edgeTop_px, neckDepth_px2, tabInset_top_px, arrowheadFlare_top_px, true);
+      drawLidMarkers(true, img);
       popMatrix();
       popMatrix();
+
+      // A recess's inner floor, right of the top lid and moving with it.
+      if (hollowRecess()) {
+        PVector floorDim = innerFloorLidDimensions();
+        pushMatrix();
+        translate((uiLidOffsetX + uiTopLidOffsetX) * MM_current + botDim.x + topDim.x + INNER_FLOOR_GAP_MM * MM_current,
+                  lidSpacing + (uiLidOffsetY + uiTopLidOffsetY) * MM_current + (botDim.y - floorDim.y));
+        drawInnerFloorLid();
+        popMatrix();
+      }
     }
   } else {
     // if not variable prism, use the uniform pattern:
@@ -744,6 +760,7 @@ void drawPlan(boolean img) {
     // If THIS shape is a child, the other half of its pairing mark goes on the lid it mates by.
     drawChildMateMarks(false);
     drawPolygonLidHollow(nSides, cellBaseL_px, neckDepth_px2, tabInset_bot_px, arrowheadFlare_bot_px, false);
+    drawLidMarkers(false, img);
     popMatrix();
     
     // Always draw top lid outline
@@ -762,7 +779,18 @@ void drawPlan(boolean img) {
     drawRigCutoutsOnTopLid();
     drawChildMateMarks(true);
     drawPolygonLidHollow(nSides, cellTopL_px, neckDepth_px2, tabInset_top_px, arrowheadFlare_top_px, true);
+    drawLidMarkers(true, img);
     popMatrix();
+
+    // A recess's inner floor, right of the top lid and moving with it.
+    if (hollowRecess()) {
+      PVector floorDim = innerFloorLidDimensions();
+      pushMatrix();
+      translate((uiLidOffsetX + uiTopLidOffsetX) * MM_current + lidBaseSize.x + lidTopSize.x + INNER_FLOOR_GAP_MM * MM_current,
+                lidSpacing + (uiLidOffsetY + uiTopLidOffsetY) * MM_current + (lidBaseSize.y - floorDim.y));
+      drawInnerFloorLid();
+      popMatrix();
+    }
 
     // Capture the main-piece bboxes (once) for the distance overlay
     if (showDistances && !_piecesCapturedThisFrame) {
@@ -796,30 +824,6 @@ void drawPlan(boolean img) {
       _baseDrawnValid = true;
     }
     
-    //--RH-- Draw Fiducial Marker (if enabled, only for PDF printed pages, not SVG cuts)
-    if (markersEnabled && m != null && img) {
-      pushMatrix();
-      translate((uiLidOffsetX + uiTopLidOffsetX) * MM_current, lidSpacing + (uiLidOffsetY + uiTopLidOffsetY) * MM_current);
-      translate(lidBaseSize.x, lidBaseSize.y - lidTopSize.y);
-      
-      // Calculate the actual center of the polygon (same as drawPolygonLidHollow)
-      float radius = (cellTopL_px / 2.0) / sin(PI / nSides);
-      float angleIncrement = TWO_PI / nSides;
-      float rectWidth = (radius * cos(angleIncrement/2) + tabDepth_px) * 2;
-      float centerX = rectWidth/2;
-      float centerY = rectWidth/2;
-      
-      translate(centerX, centerY); // Move to center
-      rotate(radians(uiTopLidRotation)); // Apply same rotation as lid
-      translate(-centerX, -centerY); // Move back
-      
-      float mkr_size = ((float)Marker_Size*MM);
-      float mkr_actualsize = mkr_size*(9./7.);
-      translate(centerX, centerY);   // grid is centred on the lid
-      drawMarkerGrid(mkr_size, mkr_actualsize, Start_Index, Marker_Pos);
-      popMatrix();
-    }
-    //--RH--
   }
   
   popMatrix();     //
@@ -896,6 +900,7 @@ PVector getTemplateBBox() {
     float extraLidSpace = max(0, topDim.y - botDim.y);
     float lidSpacing = max(stripH * LID_SPACING_MARGIN, stripH + tabDepth_px + extraLidSpace + 2 * MM_current);
     lidRight   = botDim.x + topDim.x;
+    if (hollowRecess() && !cuboidMode) lidRight += INNER_FLOOR_GAP_MM * MM_current + innerFloorLidDimensions().x;
     lidBottom  = lidSpacing + botDim.y;  // both lids end at lidSpacing + botDim.y
     overallLeft = min(stripMinX, 0);
     bboxW       = max(stripMaxX, lidRight) - overallLeft + gap;
@@ -905,6 +910,7 @@ PVector getTemplateBBox() {
     float extraLidSpace = max(0, lidTopDim.y - lidBaseDim.y);
     float lidSpacing = max(stripH * LID_SPACING_MARGIN, stripH + tabDepth_px + extraLidSpace + 2 * MM_current);
     lidRight   = lidBaseDim.x + lidTopDim.x;
+    if (hollowRecess()) lidRight += INNER_FLOOR_GAP_MM * MM_current + innerFloorLidDimensions().x;
     lidBottom  = lidSpacing + lidBaseDim.y;  // both lids end at lidSpacing + lidBaseDim.y
     overallLeft = min(stripMinX, 0);
     bboxW       = max(stripMaxX, lidRight) - overallLeft + gap;

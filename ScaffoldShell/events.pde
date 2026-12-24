@@ -40,24 +40,45 @@ void mousePressed() {
     }
   }
 
-  // Marker free-placement pick — drag individual markers on the selected shape's top lid
-  if (markerFreePlace && markersEnabled && !view3DMode) {
+  // Marker free-placement pick — drag individual markers on either lid of the selected shape
+  if (markerFreePlace && markerLids != 0 && !view3DMode) {
+    float half = Marker_Size * (9.0 / 7.0) / 2.0;
+    for (int li = 0; li < 2; li++) {
+      boolean isTop = (li == 0);
+      if ((markerLids & markerLidFlag(isTop)) == 0) continue;
+      PVector p = pointerOnMarkerLid(isTop);
+      if (p == null) continue;
+      ArrayList<PVector> offs = markerOffsetsFor(isTop);
+      ensureMarkerOffsets(offs);
+      for (int i = offs.size() - 1; i >= 0; i--) {
+        PVector off = offs.get(i);
+        if (abs(p.x - off.x) <= half && abs(p.y - off.y) <= half) {
+          draggedMarkerIdx = i;
+          draggedMarkerTop = isTop;
+          markerDragOffset.set(p.x - off.x, p.y - off.y);
+          return;
+        }
+      }
+    }
+  }
+
+  // Cutout drag pick. Before the connection, base plate and shape picks: a cutout sits on
+  // top of those, so a press inside it means the cutout -- it used to drag the whole shape.
+  if (!view3DMode && cutouts != null && cutouts.size() > 0) {
     PVector mMM = screenToPatternMM(mouseX, mouseY);
+    // Transform mouse into lid-rotated coordinate space
     PVector lidC = getTopLidCenterMM();
-    float angle = -radians(uiTopLidRotation);       // un-rotate mouse around the lid centre
-    float dx = mMM.x - lidC.x, dy = mMM.y - lidC.y;
+    float angle = -radians(uiTopLidRotation);
+    float dx = mMM.x - lidC.x;
+    float dy = mMM.y - lidC.y;
     float rmx = lidC.x + dx * cos(angle) - dy * sin(angle);
     float rmy = lidC.y + dx * sin(angle) + dy * cos(angle);
-    float half = Marker_Size * (9.0 / 7.0) / 2.0;
-    ensureMarkerOffsets();
-    for (int i = markerOffsets.size() - 1; i >= 0; i--) {
-      PVector off = markerOffsets.get(i);
-      float cx = lidC.x + off.x, cy = lidC.y + off.y;
-      if (abs(rmx - cx) <= half && abs(rmy - cy) <= half) {
-        draggedMarkerIdx = i;
-        markerDragOffset.set(rmx - cx, rmy - cy);
-        return;
-      }
+    int picked = selectCutoutAt(rmx, rmy);
+    if (picked >= 0) {
+      draggedCutoutIdx = picked;
+      cutoutDragOffset.set(rmx - cutouts.get(picked).x_mm, rmy - cutouts.get(picked).y_mm);
+      syncCutoutPosControls(cutouts.get(picked).x_mm, cutouts.get(picked).y_mm);
+      return;
     }
   }
 
@@ -126,25 +147,6 @@ void mousePressed() {
       PVector mMM = screenToPatternMM(mouseX, mouseY);
       PVector rp  = shapes.get(draggedShapeIdx).repPositions[draggedRepIdx];
       dragOffset.set(mMM.x - rp.x, mMM.y - rp.y);
-      return;
-    }
-  }
-  
-  // Cutout drag pick — check on canvas in 2D mode
-  if (!view3DMode && cutouts != null && cutouts.size() > 0) {
-    PVector mMM = screenToPatternMM(mouseX, mouseY);
-    // Transform mouse into lid-rotated coordinate space
-    PVector lidC = getTopLidCenterMM();
-    float angle = -radians(uiTopLidRotation);
-    float dx = mMM.x - lidC.x;
-    float dy = mMM.y - lidC.y;
-    float rmx = lidC.x + dx * cos(angle) - dy * sin(angle);
-    float rmy = lidC.y + dx * sin(angle) + dy * cos(angle);
-    int picked = selectCutoutAt(rmx, rmy);
-    if (picked >= 0) {
-      draggedCutoutIdx = picked;
-      cutoutDragOffset.set(rmx - cutouts.get(picked).x_mm, rmy - cutouts.get(picked).y_mm);
-      syncCutoutPosControls(cutouts.get(picked).x_mm, cutouts.get(picked).y_mm);
       return;
     }
   }
@@ -576,6 +578,8 @@ void mouseReleased() {
   draggedRepIdx   = -1;
   // Reset cutout drag
   draggedCutoutIdx = -1;
+  // Reset a Scaffold tab slider drag
+  frameSliderDragId = null;
   // Reset marker drag
   draggedMarkerIdx = -1;
   // Reset base plate drag
@@ -626,6 +630,9 @@ void mouseDragged() {
     imageCropper.handleMouseDragged();
     return;
   }
+
+  // A Scaffold tab slider being dragged (FrameSidebar.pde).
+  if (handleFrameSliderDrag()) return;
 
   if (ovDragging) {
     dragCopyInOverview();
@@ -705,15 +712,10 @@ void mouseDragged() {
   }
 
   // Marker drag
-  if (draggedMarkerIdx >= 0 && draggedMarkerIdx < markerOffsets.size()) {
-    PVector mMM = screenToPatternMM(mouseX, mouseY);
-    PVector lidC = getTopLidCenterMM();
-    float angle = -radians(uiTopLidRotation);
-    float dx = mMM.x - lidC.x, dy = mMM.y - lidC.y;
-    float rmx = lidC.x + dx * cos(angle) - dy * sin(angle);
-    float rmy = lidC.y + dx * sin(angle) + dy * cos(angle);
-    markerOffsets.get(draggedMarkerIdx).set(rmx - lidC.x - markerDragOffset.x,
-                                            rmy - lidC.y - markerDragOffset.y);
+  ArrayList<PVector> dragOffs = markerOffsetsFor(draggedMarkerTop);
+  if (draggedMarkerIdx >= 0 && draggedMarkerIdx < dragOffs.size()) {
+    PVector p = pointerOnMarkerLid(draggedMarkerTop);
+    if (p != null) dragOffs.get(draggedMarkerIdx).set(p.x - markerDragOffset.x, p.y - markerDragOffset.y);
     redraw();
     return;
   }

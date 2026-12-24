@@ -17,15 +17,18 @@ final int FROW_NUM      = 2;   // label + [-] value [+]
 final int FROW_TOGGLE   = 3;   // label + on/off pill
 final int FROW_BUTTON   = 4;   // full-width button
 final int FROW_SELECT   = 5;   // label + [<] text [>]
+final int FROW_SLIDER   = 6;   // label + [-] ====slider==== [+]: drag for big moves, -/+ for fine
 
 final float FROW_H      = 26;
 final float FROW_GAP    = 5;
 final float FROW_STEP_H = 22;   // the small +/- buttons
+final float FSLIDER_LABEL_W = 92;   // a slider row's label column
 
 class FrameRow {
   int kind;
   String id, label, text, unit;
   float value, step, minV, maxV;
+  float sLo, sHi, snap;          // a slider's track range, and what a drag rounds to
   boolean on;
   color tint = color(60);
   float x, y, w, h;
@@ -37,6 +40,15 @@ class FrameRow {
   }
   FrameRow num(float v, float st, float lo, float hi, String u) {
     value = v; step = st; minV = lo; maxV = hi; unit = u; return this;
+  }
+  // Makes a NUM row a slider over lo..hi, widened to take in the current value so a rig set
+  // outside the usual range is never shown pinned at an end.
+  FrameRow slider(float lo, float hi, float snapTo) {
+    kind = FROW_SLIDER;
+    sLo = min(lo, value);
+    sHi = max(hi, value);
+    snap = snapTo;
+    return this;
   }
   FrameRow toggled(boolean b) { on = b; return this; }
   FrameRow txt(String t) { text = t; return this; }
@@ -121,13 +133,24 @@ ArrayList<FrameRow> frameRows() {
   if (r != null) {
     rows.add(new FrameRow(FROW_SELECT, "rig_preset", "Component")
       .txt(RIG_PRESET_NAMES[frameRigPresetIndex(r)]));
+    // Sliders sized to the shell: a rig is never wider than the shape or taller than it, and
+    // its offsets reach the walls. The -/+ ends still step 0.5 mm (5 deg) for fine placing.
+    FrameDims dims = frameDimsFor(s);
+    float span = ceil(2 * max(dims.topR, dims.botR) / 5.0) * 5;
+    float tall = ceil(dims.height / 5.0) * 5;
+    float[][] range = {
+      { 0, span }, { 0, span }, { 0, tall },            // width, depth, height
+      { -span / 2, span / 2 }, { -span / 2, span / 2 }, // offset X, Y
+      { 0, tall }, { -180, 180 }                        // offset Z, rotation
+    };
     for (int j = 0; j < RIG_NPARAM; j++) {
       boolean isRot = (j == 6);
       rows.add(new FrameRow(FROW_NUM, "rig_" + j, RIG_PARAM_LABELS[j])
         .num(r.get(j), isRot ? 5 : 0.5,
              (j >= 3 && j <= 4) || isRot ? -9999 : 0,
              isRot ? 9999 : 9999,
-             isRot ? "deg" : "mm"));
+             isRot ? "deg" : "mm")
+        .slider(range[j][0], range[j][1], isRot ? 1 : 0.5));
     }
 
     // Which face of this rig cuts a window in the paper, and whether it gets there.
@@ -145,6 +168,9 @@ ArrayList<FrameRow> frameRows() {
           .colored(ok ? color(60, 130, 80) : color(200, 120, 30)));
       }
     }
+
+    rows.add(new FrameRow(FROW_SELECT, "rig_under", "Pins underneath")
+      .txt(RIG_UNDER_NAMES[r.underPins]));
 
     rows.add(new FrameRow(FROW_TOGGLE, "dual_struts", "Two posts per face")
       .toggled(f.dualStruts));
@@ -365,6 +391,30 @@ void drawFrameRow(FrameRow row) {
       break;
     }
 
+    case FROW_SLIDER: {
+      fill(60);
+      textAlign(LEFT, CENTER);
+      uiText(12);
+      text(row.label, row.x, row.y + row.h / 2);
+
+      drawFrameMiniBtn(frameStepBtnRect(row, false), "–");
+      drawFrameMiniBtn(frameStepBtnRect(row, true), "+");
+
+      // In the colours of the sketch's ControlP5 sliders, value written on the bar.
+      float[] tr = frameSliderTrackRect(row);
+      boolean hot = hitRect(tr) || row.id.equals(frameSliderDragId);
+      noStroke();
+      fill(0, 45, 90);
+      rect(tr[0], tr[1], tr[2], tr[3]);
+      fill(hot ? color(0, 170, 255) : color(0, 116, 217));
+      rect(tr[0], tr[1], tr[2] * frameSliderFrac(row), tr[3]);
+      fill(255);
+      textAlign(LEFT, CENTER);
+      uiText(12);
+      text(nf(row.value, 0, 1) + " " + row.unit, tr[0] + 6, tr[1] + tr[3] / 2);
+      break;
+    }
+
     case FROW_TOGGLE: {
       fill(60);
       textAlign(LEFT, CENTER);
@@ -441,9 +491,47 @@ float[] frameStepBtnRect(FrameRow row, boolean plus) {
   float bw = 24, vw = 86;
   float right = row.x + row.w;
   float by = row.y + (row.h - FROW_STEP_H) / 2;
-  float minusX = right - (bw + vw + bw + 8);
+  // A slider's [-] sits just right of its label, so the track gets the rest of the row.
+  float minusX = row.kind == FROW_SLIDER ? row.x + FSLIDER_LABEL_W : right - (bw + vw + bw + 8);
   return plus ? new float[]{ right - bw, by, bw, FROW_STEP_H }
               : new float[]{ minusX, by, bw, FROW_STEP_H };
+}
+
+// A slider row's track: between its [-] and [+].
+float[] frameSliderTrackRect(FrameRow row) {
+  float[] m = frameStepBtnRect(row, false), p = frameStepBtnRect(row, true);
+  float x0 = m[0] + m[2] + 4, x1 = p[0] - 4;
+  return new float[]{ x0, m[1], max(10, x1 - x0), m[3] };
+}
+
+float frameSliderFrac(FrameRow row) {
+  return row.sHi > row.sLo ? constrain((row.value - row.sLo) / (row.sHi - row.sLo), 0, 1) : 0;
+}
+
+// The value under the pointer, rounded to the row's snap.
+float frameSliderValueAt(FrameRow row, float mx) {
+  float[] tr = frameSliderTrackRect(row);
+  float t = constrain((mx - tr[0]) / tr[2], 0, 1);
+  float v = row.sLo + t * (row.sHi - row.sLo);
+  if (row.snap > 0) v = round(v / row.snap) * row.snap;
+  return constrain(v, row.sLo, row.sHi);
+}
+
+// The slider being dragged, by row id (rows are rebuilt every frame, so not the row itself).
+String frameSliderDragId = null;
+
+// Called from mouseDragged() while a slider is held. Returns true when it handled the drag.
+boolean handleFrameSliderDrag() {
+  if (frameSliderDragId == null || shapes == null || shapes.isEmpty()) return false;
+  FrameSpec f = shapes.get(constrain(selectedShapeIdx, 0, shapes.size() - 1)).frame;
+  for (FrameRow row : frameRows()) {
+    if (row.kind == FROW_SLIDER && row.id.equals(frameSliderDragId)) {
+      applyFrameValue(f, row, frameSliderValueAt(row, mouseX));
+      return true;
+    }
+  }
+  frameSliderDragId = null;   // the row went away (rig removed, tab changed)
+  return false;
 }
 
 float[] frameValueRect(FrameRow row) {
@@ -483,6 +571,13 @@ boolean handleFrameTabClick() {
     // either -- otherwise the tab buttons would sit on top of invisible live controls.
     if (row.y + row.h < vy || row.y > height) continue;
     switch (row.kind) {
+      case FROW_SLIDER:
+        if (hitRect(frameSliderTrackRect(row))) {
+          frameSliderDragId = row.id;
+          applyFrameValue(f, row, frameSliderValueAt(row, mouseX));
+          return true;
+        }
+        // falls through to the NUM handling for its -/+ buttons
       case FROW_NUM: {
         if (hitRect(frameStepBtnRect(row, false))) {
           applyFrameValue(f, row, constrain(row.value - row.step * mult, row.minV, row.maxV));
@@ -584,6 +679,11 @@ void applyFrameSelect(FrameSpec f, FrameRow row, int dir) {
     if (r == null) return;
     int n = RIG_CUT_SIZE_NAMES.length;
     r.cutoutSize = (r.cutoutSize + dir + n) % n;
+  } else if (row.id.equals("rig_under")) {
+    Rig r = f.selectedRig();
+    if (r == null) return;
+    int n = RIG_UNDER_NAMES.length;
+    r.underPins = (r.underPins + dir + n) % n;
   }
   redraw();
 }

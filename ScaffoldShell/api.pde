@@ -104,9 +104,11 @@ void drawRightSlantFlap(PVector p2, PVector p3, float flapDepth, float inset, fl
 
 
 void drawBottomTabContour(PVector p, PVector d, float tabDepth, float tabInset, float arrowheadFlare, float neckDepth) {
-  // Bottom tabs sit on the right half of the edge, or the left half on the inner wall
-  float tabL = innerWallTabsOffset ? p.x : p.x + tabInset*2;
-  float tabR = innerWallTabsOffset ? p.x + d.x - tabInset*2 : p.x + d.x;
+  // Bottom tabs sit on the right half of the edge, or the left half on the inner wall --
+  // except a recess's inner wall, whose bottom meets an ordinary lid (its floor).
+  boolean offset = innerWallTabsOffset && !innerFloorTabs;
+  float tabL = offset ? p.x : p.x + tabInset*2;
+  float tabR = offset ? p.x + d.x - tabInset*2 : p.x + d.x;
 
   drawDashedLine(tabR, p.y + d.y, tabL, p.y + d.y, dash_px, gap_px);
 
@@ -455,12 +457,12 @@ PVector getTrapezoidsDimensions(float startX, float startY, float topLen, float 
 // Draw polygon lid with hollow mode support (uniform polygons)
 void drawPolygonLidHollow(int numSides, float sideLength, float neckDepth, 
                           float tabInset, float arrowheadFlare, boolean isTop) {
-  if (!hollowMode) {
-    // Normal single lid
+  // Not hollow, or the bottom of a recess (the inner wall has its own floor): a whole lid.
+  if (!hollowMode || (!isTop && hollowRecess())) {
     drawPolygonLid(numSides, sideLength, neckDepth, tabInset, arrowheadFlare);
     return;
   }
-  
+
   // Determine inner shape parameters
   int innerSides = (enableInnerShape) ? nSidesInner : numSides;
   float sideLengthInner;
@@ -615,8 +617,8 @@ void drawPolygonLidHollow(int numSides, float sideLength, float neckDepth,
 // Draw variable polygon lid with hollow mode support (donut-shaped)
 void drawPolygonLidVarHollow(float[] sidePx, float neckDepth, float tabInset, 
                              float arrowFlare, boolean isTop) {
-  if (!hollowMode) {
-    // Normal single lid
+  // Not hollow, or the bottom of a recess (the inner wall has its own floor): a whole lid.
+  if (!hollowMode || (!isTop && hollowRecess())) {
     drawPolygonLidVar_Legacy(sidePx, neckDepth, tabInset, arrowFlare);
     return;
   }

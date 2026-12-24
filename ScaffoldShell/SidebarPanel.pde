@@ -245,11 +245,21 @@ class SidebarPanel {
   // tab Content Drawing Functions 
   // --- Shape tab: geometry shared by the drawing and the hit-testing, so the two cannot
   // drift apart. Each returns {x, y, w, h}.
+  // Print sub-tabs, laid out across the column: 3 wide as before, 2 in workshop mode.
+  float printSubTabWidth() {
+    int n = printTabCount();
+    return (w - (n + 1) * SIDEBAR_PADDING) / n;
+  }
+
   float[] shapeActionBtnRect(int i) {          // 0 = Reset, 1 = Load JSON
     float bw = 100, bh = 22, gap = 6;
-    float bx = x + w - SIDEBAR_PADDING - (2 * bw + gap) + i * (bw + gap);
+    // Workshop mode has no Load JSON, so Reset moves into its place at the right.
+    int n = shapeActionCount();
+    float bx = x + w - SIDEBAR_PADDING - (n * bw + (n - 1) * gap) + i * (bw + gap);
     return new float[] { bx, contentY + SIDEBAR_PADDING - 3, bw, bh };
   }
+
+  int shapeActionCount() { return workshopMode ? 1 : 2; }
   float shapeCounterY() { return contentY + SIDEBAR_PADDING + 26; }
   float[] shapeCounterBtnRect(int i) {         // 0 = Add, 1 = Remove
     float bs = 26, gap = 6, bw = bs + gap + 10;
@@ -273,7 +283,7 @@ class SidebarPanel {
     String[] actLabels = { "Reset 30mm", "Load JSON" };
     color[]  actBase   = { color(160, 60, 60), color(25, 110, 140) };
     color[]  actHover  = { color(185, 80, 80), color(35, 135, 170) };
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < shapeActionCount(); i++) {
       float[] r = shapeActionBtnRect(i);
       boolean hov = mouseX >= r[0] && mouseX <= r[0] + r[2] && mouseY >= r[1] && mouseY <= r[1] + r[3];
       fill(hov ? actHover[i] : actBase[i]);
@@ -320,8 +330,9 @@ class SidebarPanel {
     // Tab length preset buttons (sit just above the advanced group)
     drawTabLengthButtons();
 
-    // "Advanced options" disclosure
+    // "Advanced shapes" disclosure
     drawAdvancedHeader();
+    drawRoundShapeHint();
 
     // Kresling haptic-behavior selector (only in Kresling mode, inside the advanced group)
     if (kreslingMode && advancedOpen) drawKreslingHapticUI();
@@ -356,7 +367,21 @@ class SidebarPanel {
     fill(70);
     textAlign(LEFT, CENTER);
     uiText(12);
-    text("ADVANCED OPTIONS", r[0] + 26, cy);
+    text("ADVANCED SHAPES", r[0] + 26, cy);
+    popStyle();
+  }
+
+  // "Round shape" is the old Hide panel folds; say so beside it, in the caption's row.
+  void drawRoundShapeHint() {
+    if (tHidePanelFolds == null || !tHidePanelFolds.isVisible()) return;
+    float[] p = tHidePanelFolds.getPosition();
+    pushStyle();
+    uiText(13);
+    float capW = textWidth(tHidePanelFolds.getCaptionLabel().getText().toUpperCase());   // ControlP5 shows captions upper case
+    fill(130);
+    uiText(11);
+    textAlign(LEFT, CENTER);
+    text("removes the folds between panels", p[0] + 28 + capW + 10, p[1] + 11);
     popStyle();
   }
 
@@ -565,11 +590,15 @@ class SidebarPanel {
 
     fill(120);
     uiText(10);
-    text("Fiducial markers for tracked prototypes. Printed size has to be exact —", sx, sy + 15);
-    text("never scale the artwork independently of the shape.", sx, sy + 27);
+    text("The print size for ArUco markers needs to be exact.", sx, sy + 15);
 
     // Labels for the numeric rows, vertically centred on their 22px-high controls.
     float ty = trackBaseY();
+    fill(0);
+    textAlign(LEFT, TOP);
+    uiText(12);
+    text("ADD MARKERS TO LID", sx, ty + TRACK_ROW_ENABLE);
+
     fill(60);
     textAlign(LEFT, CENTER);
     uiText(12);
@@ -596,11 +625,12 @@ class SidebarPanel {
     float sx = x + SIDEBAR_PADDING;
     float sy = contentY + SIDEBAR_PADDING;
 
-    // --- Draw Print sub-tabs (Placement / Cutouts / Base) ---
-    float tabWidth = (w - 4 * SIDEBAR_PADDING) / 3;
+    // --- Draw Print sub-tabs (Placement / Cutouts / Base; no Base in workshop mode) ---
+    int nTabs = printTabCount();
+    float tabWidth = printSubTabWidth();
     float tabHeight = 31;
     String[] printTabLabels = {"Placement", "Cutouts", "Base"};
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < nTabs; i++) {
       float tx = sx + i * (tabWidth + SIDEBAR_PADDING/2);
       boolean active = (activePrintTab == i);
       boolean hov = mouseX >= tx && mouseX <= tx + tabWidth && mouseY >= sy && mouseY <= sy + tabHeight;
@@ -681,6 +711,10 @@ class SidebarPanel {
     int btnSz = 26, btnGp = 4, sY = placementBaseY(), rw = 29;  // clears PAGE SIZE (hidden in workshop mode)
     float baseYP = sY + 0.5*rw + 5*(rw + 20) + 10;
     float freePlaceY = baseYP + 3*(btnSz + btnGp) + 25;
+    // Below the inner wall's and the split halves' d-pads when they show, as the repeats
+    // box itself is (updateSidebarControlsVisibility()).
+    if (hollowMode) freePlaceY += 2*(btnSz + btnGp) + 20;
+    if (splitStrip) freePlaceY += 3*(btnSz + btnGp) + 20;
     fill(60);
     uiText(12);
     text("REPEATS", round(sx), round(freePlaceY - 18));
@@ -910,99 +944,149 @@ class SidebarPanel {
     popStyle();
   }
 
+  // One layout for drawing and clicking, so the two cannot drift apart. Rects are
+  // {x, y, w, h}. Recomputed on every call: the custom rows come and go with the size choice.
+  float[][] cutSizeBtns = new float[3][], cutShapeBtns = new float[2][];
+  float[] cutWMinus, cutWPlus, cutHMinus, cutHPlus, cutAddBtn;
+  float cutWRowY = -1, cutHRowY = -1, cutRadiusY, cutListY;
+  final String[] CUT_SIZE_LABELS  = { "16 x 16", "50 x 50", "Custom" };
+  final String[] CUT_SHAPE_LABELS = { "Rounded square", "Circle" };
+
+  void layoutCutoutControls() {
+    float sx = x + SIDEBAR_PADDING;
+    float sy = contentY + SIDEBAR_PADDING + 31 + 12 + 25; // below sub-tabs + header
+    float areaWidth = w - 2 * SIDEBAR_PADDING;
+    float btnH = 28;
+
+    float bw3 = (areaWidth - 2 * 6) / 3;
+    for (int i = 0; i < 3; i++) cutSizeBtns[i] = new float[]{ sx + i * (bw3 + 6), sy, bw3, btnH };
+    sy += btnH + 8;
+    float bw2 = (areaWidth - 6) / 2;
+    for (int i = 0; i < 2; i++) cutShapeBtns[i] = new float[]{ sx + i * (bw2 + 6), sy, bw2, btnH };
+    sy += btnH + 10;
+
+    cutWRowY = cutHRowY = -1;
+    if (cutoutSizeOption == CUTOUT_OPT_CUSTOM) {
+      float stepW = 26, stepH = 24;
+      float plusX = sx + areaWidth - stepW;
+      float minusX = plusX - 70 - stepW;
+      cutWRowY = sy;
+      cutWMinus = new float[]{ minusX, sy, stepW, stepH };
+      cutWPlus  = new float[]{ plusX,  sy, stepW, stepH };
+      sy += stepH + 6;
+      cutHRowY = sy;
+      cutHMinus = new float[]{ minusX, sy, stepW, stepH };
+      cutHPlus  = new float[]{ plusX,  sy, stepW, stepH };
+      sy += stepH + 10;
+    }
+    cutRadiusY = sy;
+    sy += 25;
+    cutAddBtn = new float[]{ sx, sy, areaWidth, 30 };
+    sy += 30 + 15;
+    cutListY = sy;
+  }
+
+  boolean overRect(float[] r) {
+    return r != null && mouseX >= r[0] && mouseX <= r[0] + r[2] && mouseY >= r[1] && mouseY <= r[1] + r[3];
+  }
+
+  void drawCutoutButton(float[] r, String label, boolean active) {
+    fill(active ? color(50, 150, 50) : (overRect(r) ? color(120, 120, 130) : color(100, 100, 110)));
+    noStroke();
+    rect(r[0], r[1], r[2], r[3], 4);
+    fill(255);
+    textAlign(CENTER, CENTER);
+    uiText(11);
+    text(label, r[0] + r[2] / 2, r[1] + r[3] / 2);
+  }
+
+  void drawCutoutStepRow(float rowY, float[] minus, float[] plus, String label, float v) {
+    float sx = x + SIDEBAR_PADDING;
+    fill(40);
+    textAlign(LEFT, CENTER);
+    uiText(12);
+    text(label, sx, rowY + minus[3] / 2);
+    drawCutoutButton(minus, "-", false);
+    drawCutoutButton(plus, "+", false);
+    fill(0);
+    textAlign(CENTER, CENTER);
+    uiText(12);
+    text(cutoutMM(v) + " mm", (minus[0] + minus[2] + plus[0]) / 2, rowY + minus[3] / 2);
+  }
+
   // ---------------------------------------------------------------------------
   // Cutout Controls (drawn in Print/View tab)
   // ---------------------------------------------------------------------------
-  
+
   void drawCutoutControls() {
     pushStyle();
-    
+    layoutCutoutControls();
+
     float sx = x + SIDEBAR_PADDING;
-    float sy = contentY + SIDEBAR_PADDING + 31 + 12; // Below sub-tab buttons
     float areaWidth = w - 2 * SIDEBAR_PADDING;
-    
+
     // Section header
     fill(0);
     textAlign(LEFT, TOP);
     uiText(15);
-    text("CUTOUTS", round(sx), round(sy));
-    sy += 25;
-    
-    // Size selection buttons (24mm / 54mm)
-    float btnW = (areaWidth - 10) / 2;
-    float btnH = 28;
-    
-    // 24mm button
-    boolean is24 = (cutoutSizeOption == 0);
-    boolean hover24 = mouseX >= sx && mouseX <= sx + btnW &&
-                      mouseY >= sy && mouseY <= sy + btnH;
-    fill(is24 ? color(50, 150, 50) : (hover24 ? color(120, 120, 130) : color(100, 100, 110)));
-    noStroke();
-    rect(sx, sy, btnW, btnH, 4);
-    fill(255);
-    textAlign(CENTER, CENTER);
-    uiText(11);
-    text("16 x 16 mm", sx + btnW/2, sy + btnH/2);
-    
-    // 54mm button
-    boolean is54 = (cutoutSizeOption == 1);
-    float btn54X = sx + btnW + 10;
-    boolean hover54 = mouseX >= btn54X && mouseX <= btn54X + btnW &&
-                      mouseY >= sy && mouseY <= sy + btnH;
-    fill(is54 ? color(50, 150, 50) : (hover54 ? color(120, 120, 130) : color(100, 100, 110)));
-    rect(btn54X, sy, btnW, btnH, 4);
-    fill(255);
-    text("50 x 50 mm", btn54X + btnW/2, sy + btnH/2);
-    sy += btnH + 10;
-    
+    text("CUTOUTS", round(sx), round(contentY + SIDEBAR_PADDING + 31 + 12));
+
+    for (int i = 0; i < 3; i++) drawCutoutButton(cutSizeBtns[i], CUT_SIZE_LABELS[i], cutoutSizeOption == i);
+    drawCutoutButton(cutShapeBtns[0], CUT_SHAPE_LABELS[0], !cutoutCircle);
+    drawCutoutButton(cutShapeBtns[1], CUT_SHAPE_LABELS[1], cutoutCircle);
+
+    if (cutWRowY >= 0) {
+      drawCutoutStepRow(cutWRowY, cutWMinus, cutWPlus, "Width", cutoutCustomW);
+      drawCutoutStepRow(cutHRowY, cutHMinus, cutHPlus, "Height", cutoutCustomH);
+    }
+
     // Corner radius display
     fill(80);
     textAlign(LEFT, CENTER);
     uiText(11);
-    text("Corner radius: " + nf(cutoutCornerRadius, 0, 1) + " mm", sx, sy + 8);
-    sy += 25;
-    
+    text(cutoutCircle ? "Circle: no corner radius"
+                      : "Corner radius: " + nf(cutoutCornerRadius, 0, 1) + " mm", sx, cutRadiusY + 8);
+
     // Add cutout button
-    float addBtnW = areaWidth;
-    float addBtnH = 30;
-    boolean addHover = mouseX >= sx && mouseX <= sx + addBtnW &&
-                       mouseY >= sy && mouseY <= sy + addBtnH;
-    fill(addHover ? color(60, 180, 60) : color(50, 150, 50));
+    float[] a = cutAddBtn;
+    fill(overRect(a) ? color(60, 180, 60) : color(50, 150, 50));
     noStroke();
-    rect(sx, sy, addBtnW, addBtnH, 4);
+    rect(a[0], a[1], a[2], a[3], 4);
     fill(255);
     textAlign(CENTER, CENTER);
     uiText(12);
-    text("+ ADD CUTOUT", sx + addBtnW/2, sy + addBtnH/2);
-    sy += addBtnH + 15;
-    
+    text("+ ADD CUTOUT", a[0] + a[2]/2, a[1] + a[3]/2);
+
     // List of existing cutouts
+    float sy = cutListY;
     fill(0);
     textAlign(LEFT, TOP);
     uiText(12);
-    text("Placed cutouts: " + cutouts.size(), sx, sy);
+    text("Placed cutouts: " + cutouts.size()
+         + (selectedCutoutIndex >= 0 ? "   (the buttons above change #" + (selectedCutoutIndex + 1) + ")" : ""),
+         sx, sy);
     sy += 20;
-    
+
     // Draw each cutout entry with position info and delete button
     for (int i = 0; i < cutouts.size(); i++) {
       Cutout c = cutouts.get(i);
       float rowH = 26;
       float rowY = sy + i * (rowH + 4);
-      
+
       // Highlight selected
       if (i == selectedCutoutIndex) {
         fill(220, 230, 255);
         noStroke();
         rect(sx, rowY, areaWidth, rowH, 3);
       }
-      
+
       // Cutout info
       fill(i == selectedCutoutIndex ? color(0, 60, 180) : color(60));
       textAlign(LEFT, CENTER);
       uiText(10);
-      String info = "#" + (i+1) + "  " + nf(c.size_mm, 0, 0) + "mm  X:" + nf(c.x_mm, 0, 1) + "  Y:" + nf(c.y_mm, 0, 1);
+      String info = "#" + (i+1) + "  " + c.sizeLabel() + "  X:" + nf(c.x_mm, 0, 1) + "  Y:" + nf(c.y_mm, 0, 1);
       text(info, sx + 4, rowY + rowH/2);
-      
+
       // Delete button
       float delX = sx + areaWidth - 24;
       float delH = 20;
@@ -1017,59 +1101,65 @@ class SidebarPanel {
       uiText(10);
       text("X", delX + 12, delY + delH/2);
     }
-    
+
     popStyle();
   }
-  
+
   // Handle cutout control clicks (called from mousePressed)
   boolean handleCutoutControlClick() {
     if (activeMainTab != MAIN_TAB_PRINT) return false;
-    
+    layoutCutoutControls();
+
     float sx = x + SIDEBAR_PADDING;
-    float sy = contentY + SIDEBAR_PADDING + 31 + 12 + 25; // Match drawCutoutControls layout (below sub-tabs + header)
     float areaWidth = w - 2 * SIDEBAR_PADDING;
-    float btnW = (areaWidth - 10) / 2;
-    float btnH = 28;
-    
-    // Check 24mm button
-    if (mouseX >= sx && mouseX <= sx + btnW &&
-        mouseY >= sy && mouseY <= sy + btnH) {
-      cutoutSizeOption = 0;
-      println("[Cutout] Size set to 16x16mm");
-      return true;
+
+    for (int i = 0; i < 3; i++) {
+      if (overRect(cutSizeBtns[i])) {
+        cutoutSizeOption = i;
+        applyCutoutSettingsToSelected();
+        return true;
+      }
     }
-    
-    // Check 54mm button
-    float btn54X = sx + btnW + 10;
-    if (mouseX >= btn54X && mouseX <= btn54X + btnW &&
-        mouseY >= sy && mouseY <= sy + btnH) {
-      cutoutSizeOption = 1;
-      println("[Cutout] Size set to 50x50mm");
-      return true;
+    for (int i = 0; i < 2; i++) {
+      if (overRect(cutShapeBtns[i])) {
+        cutoutCircle = (i == 1);
+        applyCutoutSettingsToSelected();
+        return true;
+      }
     }
-    sy += btnH + 10 + 25; // Skip corner radius row
-    
+    if (cutWRowY >= 0) {
+      // Half a millimetre a click, 5 with Shift.
+      float step = (mouseEvent != null && mouseEvent.isShiftDown()) ? 5 : 0.5;
+      boolean hit = true;
+      if (overRect(cutWMinus))      cutoutCustomW = max(1, cutoutCustomW - step);
+      else if (overRect(cutWPlus))  cutoutCustomW = min(500, cutoutCustomW + step);
+      else if (overRect(cutHMinus)) cutoutCustomH = max(1, cutoutCustomH - step);
+      else if (overRect(cutHPlus))  cutoutCustomH = min(500, cutoutCustomH + step);
+      else hit = false;
+      if (hit) {
+        applyCutoutSettingsToSelected();
+        return true;
+      }
+    }
+
     // Check Add button
-    float addBtnW = areaWidth;
-    float addBtnH = 30;
-    if (mouseX >= sx && mouseX <= sx + addBtnW &&
-        mouseY >= sy && mouseY <= sy + addBtnH) {
-      // Add cutout centered on the top lid
-      PVector lidCenter = getTopLidCenterMM();
-      float cutSize = getActiveCutoutSize();
-      float defaultX = lidCenter.x - cutSize / 2.0;
-      float defaultY = lidCenter.y - cutSize / 2.0;
+    if (overRect(cutAddBtn)) {
+      // Add cutout centered on the top lid -- on the polygon's own centre, which for an
+      // odd or pointy-sided lid is not the middle of its bounding box (getTopLidCenterMM()).
+      PVector lidCenter = topLidLocalToPatternMM(new PVector(0, 0));
+      float defaultX = lidCenter.x - getActiveCutoutW() / 2.0;
+      float defaultY = lidCenter.y - getActiveCutoutH() / 2.0;
       addCutout(defaultX, defaultY);
       syncCutoutPosControls(defaultX, defaultY);
       return true;
     }
-    sy += addBtnH + 15 + 20; // Skip header
-    
+    float sy = cutListY + 20; // Skip header
+
     // Check cutout list entries (select or delete)
     for (int i = 0; i < cutouts.size(); i++) {
       float rowH = 26;
       float rowY = sy + i * (rowH + 4);
-      
+
       // Check delete button
       float delX = sx + areaWidth - 24;
       float delH = 20;
@@ -1084,7 +1174,7 @@ class SidebarPanel {
         }
         return true;
       }
-      
+
       // Check row click (select)
       if (mouseX >= sx && mouseX <= sx + areaWidth - 28 &&
           mouseY >= rowY && mouseY <= rowY + rowH) {
@@ -1092,11 +1182,12 @@ class SidebarPanel {
         deselectAllCutoutsExcept(i);
         // Sync position controls with the selected cutout
         Cutout sel = cutouts.get(i);
+        loadCutoutSettingsFrom(sel);
         syncCutoutPosControls(sel.x_mm, sel.y_mm);
         return true;
       }
     }
-    
+
     return false;
   }
 
@@ -1445,8 +1536,32 @@ class SidebarPanel {
     textAlign(LEFT, CENTER);
     uiText(12);
     text("Texture bleed (" + nf(textureBleedMM, 0, 0) + "mm)", toggleX + toggleW + 8, sy + toggleH/2);
-    
+
+    // Light gray cut lines, on the same row: how the lines are printed, so it sits with the
+    // printed look. Flips tLightGrayCutLines, whose handler stores it on the shape.
+    float[] lg = lightGrayToggleRect();
+    boolean lgOn = uiLightGrayCutLines;
+    boolean lgHov = mouseX >= lg[0] && mouseX <= lg[0] + lg[2] && mouseY >= lg[1] && mouseY <= lg[1] + lg[3];
+    fill(lgOn ? color(100, 180, 100) : (lgHov ? color(180) : color(200)));
+    stroke(160);
+    strokeWeight(1);
+    rect(lg[0], lg[1], lg[2], lg[3], 4);
+    fill(lgOn ? 255 : 60);
+    textAlign(CENTER, CENTER);
+    uiText(11);
+    text(lgOn ? "ON" : "OFF", lg[0] + lg[2]/2, lg[1] + lg[3]/2);
+    fill(80);
+    textAlign(LEFT, CENTER);
+    uiText(12);
+    text("Light gray cut lines", lg[0] + lg[2] + 8, lg[1] + lg[3]/2);
+
     popStyle();
+  }
+
+  // The Light gray cut lines switch: right half of the Texture bleed row.
+  float[] lightGrayToggleRect() {
+    return new float[] { x + SIDEBAR_PADDING + (w - 2 * SIDEBAR_PADDING) / 2,
+                         contentY + contentHeight - 145, 55, 24 };
   }
   
   void drawLidTextureControls() {
@@ -1618,7 +1733,7 @@ class SidebarPanel {
         return true;
       }
       float[] jsonR = shapeActionBtnRect(1);
-      if (mouseX >= jsonR[0] && mouseX <= jsonR[0] + jsonR[2] &&
+      if (!workshopMode && mouseX >= jsonR[0] && mouseX <= jsonR[0] + jsonR[2] &&
           mouseY >= jsonR[1] && mouseY <= jsonR[1] + jsonR[3]) {
         loadJSONShapes();
         return true;
@@ -1685,9 +1800,9 @@ class SidebarPanel {
       // Print sub-tab buttons
       float ptSx = x + SIDEBAR_PADDING;
       float ptSy = contentY + SIDEBAR_PADDING;
-      float ptTabWidth = (w - 4 * SIDEBAR_PADDING) / 3;
+      float ptTabWidth = printSubTabWidth();
       float ptTabHeight = 31;
-      for (int i = 0; i < 3; i++) {
+      for (int i = 0; i < printTabCount(); i++) {
         float tx = ptSx + i * (ptTabWidth + SIDEBAR_PADDING/2);
         if (mouseX >= tx && mouseX <= tx + ptTabWidth &&
             mouseY >= ptSy && mouseY <= ptSy + ptTabHeight) {
@@ -2025,6 +2140,12 @@ class SidebarPanel {
           mouseY >= bleedSy && mouseY <= bleedSy + bleedToggleH) {
         textureBleed = !textureBleed;
         saveGlobalsTo(shapes != null && shapes.size() > 0 ? shapes.get(selectedShapeIdx) : null);
+        return true;
+      }
+      float[] lg = lightGrayToggleRect();
+      if (tLightGrayCutLines != null &&
+          mouseX >= lg[0] && mouseX <= lg[0] + lg[2] && mouseY >= lg[1] && mouseY <= lg[1] + lg[3]) {
+        tLightGrayCutLines.setValue(uiLightGrayCutLines ? 0 : 1);   // its handler stores it
         return true;
       }
     }

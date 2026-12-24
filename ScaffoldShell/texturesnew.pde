@@ -159,17 +159,17 @@ void drawPerPanelTexturesPerEdge(PGraphics pg) {
   for (int e = 0; e < n; e++) {
     float topLen    = max(0.001f, edgeTop_px[e]);
     float bottomLen = max(0.001f, edgeBot_px[e]);
-    float bleed = textureBleed ? textureBleedMM * MM : 0;
 
     for (int i = 0; i < m; i++) {
       float segTop = ((topLen - bottomLen) * (i+1) / (float)m) + bottomLen;
       float segBot = ((topLen - bottomLen) *  i   / (float)m) + bottomLen;
       float off    = (segBot - segTop) / 2.0f;
 
-      float xBL = off*i - bleed, yBL = mh*i - (i == 0 ? bleed : 0);
-      float xBR = off*i + segBot + bleed, yBR = mh*i - (i == 0 ? bleed : 0);
-      float xTR = off*i + off + segTop + bleed, yTR = mh*i + mh + (i == m-1 ? bleed : 0);
-      float xTL = off*i + off - bleed, yTL = mh*i + mh + (i == m-1 ? bleed : 0);
+      // The panel exactly as without bleed; the bleed is its own strip (TextureBleed.pde).
+      float xBL = off*i, yBL = mh*i;
+      float xBR = off*i + segBot, yBR = mh*i;
+      float xTR = off*i + off + segTop, yTR = mh*i + mh;
+      float xTL = off*i + off, yTL = mh*i + mh;
 
       PImage img = getEdgeImage(e, n);
       if (img != null) {
@@ -187,6 +187,10 @@ void drawPerPanelTexturesPerEdge(PGraphics pg) {
         pg.vertex(xBR, yBR, img.width, 0);
         pg.vertex(xBL, yBL, 0, 0);
         pg.endShape();
+        // Bleed past the cut edges only: the strip's ends, and its top and bottom.
+        drawPanelBleed(pg, img, null, xBL, yBL, xBR, yBR, xTL, yTL, xTR, yTR,
+                       0, img.width, 0, img.height,
+                       e == 0, e == n - 1, i == 0, i == m - 1);
       }
     }
 
@@ -215,16 +219,16 @@ void drawPerPanelTexturesUniform(PGraphics pg) {
 
   pg.pushMatrix();
   for (int e = 0; e < n; e++) {
-    float bleed = textureBleed ? textureBleedMM * MM : 0;
     for (int i = 0; i < m; i++) {
       float segTop = ((topLen - bottomLen) * (i+1) / (float)m) + bottomLen;
       float segBot = ((topLen - bottomLen) *  i   / (float)m) + bottomLen;
       float off    = (segBot - segTop) / 2.0f;
 
-      float xBL = off*i - bleed, yBL = mh*i - (i == 0 ? bleed : 0);
-      float xBR = off*i + segBot + bleed, yBR = mh*i - (i == 0 ? bleed : 0);
-      float xTR = off*i + off + segTop + bleed, yTR = mh*i + mh + (i == m-1 ? bleed : 0);
-      float xTL = off*i + off - bleed, yTL = mh*i + mh + (i == m-1 ? bleed : 0);
+      // The panel exactly as without bleed; the bleed is its own strip (TextureBleed.pde).
+      float xBL = off*i, yBL = mh*i;
+      float xBR = off*i + segBot, yBR = mh*i;
+      float xTR = off*i + off + segTop, yTR = mh*i + mh;
+      float xTL = off*i + off, yTL = mh*i + mh;
 
       PImage img = getEdgeImage(e, n);
       if (img != null) {
@@ -242,6 +246,10 @@ void drawPerPanelTexturesUniform(PGraphics pg) {
         pg.vertex(xBR, yBR, img.width, 0);
         pg.vertex(xBL, yBL, 0, 0);
         pg.endShape();
+        // Bleed past the cut edges only: the strip's ends, and its top and bottom.
+        drawPanelBleed(pg, img, null, xBL, yBL, xBR, yBR, xTL, yTL, xTR, yTR,
+                       0, img.width, 0, img.height,
+                       e == 0, e == n - 1, i == 0, i == m - 1);
       }
     }
 
@@ -273,15 +281,15 @@ void drawPerPanelTexturesPerEdge_Range(PGraphics pg, int panelStart, int panelEn
   for (int e = panelStart; e < panelEnd && e < n; e++) {
     float topLen    = max(0.001f, edgeTop_px[e]);
     float bottomLen = max(0.001f, edgeBot_px[e]);
-    float bleed = textureBleed ? textureBleedMM * MM : 0;
     for (int i = 0; i < m; i++) {
       float segTop = ((topLen - bottomLen) * (i+1) / (float)m) + bottomLen;
       float segBot = ((topLen - bottomLen) *  i   / (float)m) + bottomLen;
       float off    = (segBot - segTop) / 2.0f;
-      float xBL = off*i - bleed, yBL = mh*i - (i == 0 ? bleed : 0);
-      float xBR = off*i + segBot + bleed, yBR = mh*i - (i == 0 ? bleed : 0);
-      float xTR = off*i + off + segTop + bleed, yTR = mh*i + mh + (i == m-1 ? bleed : 0);
-      float xTL = off*i + off - bleed, yTL = mh*i + mh + (i == m-1 ? bleed : 0);
+      // The panel exactly as without bleed; the bleed is its own strip (TextureBleed.pde).
+      float xBL = off*i, yBL = mh*i;
+      float xBR = off*i + segBot, yBR = mh*i;
+      float xTR = off*i + off + segTop, yTR = mh*i + mh;
+      float xTL = off*i + off, yTL = mh*i + mh;
       PImage img = getEdgeImage(e, n);
       if (img != null) {
         pg.textureMode(IMAGE); pg.textureWrap(CLAMP);
@@ -294,6 +302,10 @@ void drawPerPanelTexturesPerEdge_Range(PGraphics pg, int panelStart, int panelEn
         pg.vertex(xBR, yBR, img.width, 0);
         pg.vertex(xBL, yBL, 0, 0);
         pg.endShape();
+        // Bleed past the cut edges only: the strip's ends, and its top and bottom.
+        drawPanelBleed(pg, img, null, xBL, yBL, xBR, yBR, xTL, yTL, xTR, yTR,
+                       0, img.width, 0, img.height,
+                       e == panelStart, e == min(panelEnd, n) - 1, i == 0, i == m - 1);
       }
     }
     if (e < n - 1) {
@@ -325,15 +337,15 @@ void drawPerPanelTexturesUniform_Range(PGraphics pg, int panelStart, int panelEn
   // No skip — draw starts at local origin (matching drawTrapezoids_Range)
   // Draw panels [panelStart..panelEnd)
   for (int e = panelStart; e < panelEnd && e < n; e++) {
-    float bleed = textureBleed ? textureBleedMM * MM : 0;
     for (int i = 0; i < m; i++) {
       float segTop = ((topLen - bottomLen) * (i+1) / (float)m) + bottomLen;
       float segBot = ((topLen - bottomLen) *  i   / (float)m) + bottomLen;
       float off    = (segBot - segTop) / 2.0f;
-      float xBL = off*i - bleed, yBL = mh*i - (i == 0 ? bleed : 0);
-      float xBR = off*i + segBot + bleed, yBR = mh*i - (i == 0 ? bleed : 0);
-      float xTR = off*i + off + segTop + bleed, yTR = mh*i + mh + (i == m-1 ? bleed : 0);
-      float xTL = off*i + off - bleed, yTL = mh*i + mh + (i == m-1 ? bleed : 0);
+      // The panel exactly as without bleed; the bleed is its own strip (TextureBleed.pde).
+      float xBL = off*i, yBL = mh*i;
+      float xBR = off*i + segBot, yBR = mh*i;
+      float xTR = off*i + off + segTop, yTR = mh*i + mh;
+      float xTL = off*i + off, yTL = mh*i + mh;
       PImage img = getEdgeImage(e, n);
       if (img != null) {
         pg.textureMode(IMAGE); pg.textureWrap(CLAMP);
@@ -346,6 +358,10 @@ void drawPerPanelTexturesUniform_Range(PGraphics pg, int panelStart, int panelEn
         pg.vertex(xBR, yBR, img.width, 0);
         pg.vertex(xBL, yBL, 0, 0);
         pg.endShape();
+        // Bleed past the cut edges only: the strip's ends, and its top and bottom.
+        drawPanelBleed(pg, img, null, xBL, yBL, xBR, yBR, xTL, yTL, xTR, yTR,
+                       0, img.width, 0, img.height,
+                       e == panelStart, e == min(panelEnd, n) - 1, i == 0, i == m - 1);
       }
     }
     if (e < n - 1) {
@@ -654,68 +670,61 @@ void drawTessellatedPolygonLidToPG(PGraphics pg, int numSides, float sideLength,
   // Match the exact positioning from drawPolygonLid
   pg.pushMatrix();
   pg.translate(rectWidth/2., rectWidth/2.);
-  
-  // Calculate the actual radius of the polygon body (without tabs)
-  // The polygon vertices are at distance 'radius' from center
-  float polygonRadius = radius;
-  
-  float imgCX = img.width * 0.5f;
-  float imgCY = img.height * 0.5f;
+
+  // The polygon drawPolygonLid() cuts: edge 0 along the top, so its corners sit half a turn
+  // step either side of straight up.
+  float rimStart = -HALF_PI - angleIncrement / 2.0;
+  PVector[] rim = new PVector[numSides];
+  for (int k = 0; k < numSides; k++) {
+    float a = rimStart + k * angleIncrement;
+    rim[k] = new PVector(cos(a) * radius, sin(a) * radius);
+  }
+  // The image centred on the lid, its inscribed circle on the lid's corners.
   float uvRadius = min(img.width, img.height) * 0.5f;
-  
+  drawLidFanToPG(pg, img, rim, img.width * 0.5f, img.height * 0.5f, uvRadius / radius, density);
+  pg.popMatrix();
+}
+
+// A lid's texture over the polygon V (about the origin of pg's current frame), as a fan of
+// density x density cells per edge, the image an affine map of position: u = cu + k * x,
+// v = cv + k * y. The cells run along the straight edges, so the picture fills the polygon
+// exactly -- they used to follow arcs, which drew a disc reaching past every edge. Then the
+// print bleed past the outline (TextureBleed.pde).
+void drawLidFanToPG(PGraphics pg, PImage img, PVector[] V, float cu, float cv, float k, int density) {
+  int n = V.length;
   pg.noStroke();
   pg.textureMode(IMAGE);
   pg.textureWrap(CLAMP);
   pg.hint(ENABLE_TEXTURE_MIPMAPS);
-  
+
   pg.beginShape(TRIANGLES);
   pg.texture(img);
-  
-  for (int side = 0; side < numSides; side++) {
-    float angle1 = side * angleIncrement;
-    float angle2 = (side + 1) * angleIncrement;
-    
+  for (int side = 0; side < n; side++) {
+    PVector A = V[side], B = V[(side + 1) % n];
     for (int ring = 0; ring < density; ring++) {
       float r0 = (float)ring / density;
       float r1 = (float)(ring + 1) / density;
-      
       for (int arc = 0; arc < density; arc++) {
-        float a0 = lerp(angle1, angle2, (float)arc / density);
-        float a1 = lerp(angle1, angle2, (float)(arc + 1) / density);
-        
-        // World positions using polygon radius
-        float x00 = cos(a0) * r0 * polygonRadius;
-        float y00 = sin(a0) * r0 * polygonRadius;
-        float x10 = cos(a1) * r0 * polygonRadius;
-        float y10 = sin(a1) * r0 * polygonRadius;
-        float x01 = cos(a0) * r1 * polygonRadius;
-        float y01 = sin(a0) * r1 * polygonRadius;
-        float x11 = cos(a1) * r1 * polygonRadius;
-        float y11 = sin(a1) * r1 * polygonRadius;
-        
-        // UV coordinates - map to image space maintaining aspect ratio
-        float u00 = imgCX + cos(a0) * r0 * uvRadius;
-        float v00 = imgCY + sin(a0) * r0 * uvRadius;
-        float u10 = imgCX + cos(a1) * r0 * uvRadius;
-        float v10 = imgCY + sin(a1) * r0 * uvRadius;
-        float u01 = imgCX + cos(a0) * r1 * uvRadius;
-        float v01 = imgCY + sin(a0) * r1 * uvRadius;
-        float u11 = imgCX + cos(a1) * r1 * uvRadius;
-        float v11 = imgCY + sin(a1) * r1 * uvRadius;
-        
-        pg.vertex(x00, y00, u00, v00);
-        pg.vertex(x10, y10, u10, v10);
-        pg.vertex(x01, y01, u01, v01);
-        
-        pg.vertex(x10, y10, u10, v10);
-        pg.vertex(x11, y11, u11, v11);
-        pg.vertex(x01, y01, u01, v01);
+        float f0 = (float)arc / density;
+        float f1 = (float)(arc + 1) / density;
+        float ex0 = lerp(A.x, B.x, f0), ey0 = lerp(A.y, B.y, f0);
+        float ex1 = lerp(A.x, B.x, f1), ey1 = lerp(A.y, B.y, f1);
+        float x00 = ex0 * r0, y00 = ey0 * r0;
+        float x10 = ex1 * r0, y10 = ey1 * r0;
+        float x01 = ex0 * r1, y01 = ey0 * r1;
+        float x11 = ex1 * r1, y11 = ey1 * r1;
+        pg.vertex(x00, y00, cu + k * x00, cv + k * y00);
+        pg.vertex(x10, y10, cu + k * x10, cv + k * y10);
+        pg.vertex(x01, y01, cu + k * x01, cv + k * y01);
+        pg.vertex(x10, y10, cu + k * x10, cv + k * y10);
+        pg.vertex(x11, y11, cu + k * x11, cv + k * y11);
+        pg.vertex(x01, y01, cu + k * x01, cv + k * y01);
       }
     }
   }
-  
   pg.endShape();
-  pg.popMatrix();
+
+  drawPolygonLidBleed(pg, img, V, cu, cv, k);
 }
 
 // Rectangular lid texture: maps the full image onto a rectangle using a simple grid tessellation
@@ -777,8 +786,10 @@ void drawTessellatedRectangularLidToPG(PGraphics pg, float lidW, float lidH, PIm
       pg.vertex(x0, y1, u0, v1);
     }
   }
-  
+
   pg.endShape();
+  // Bleed past all four edges (TextureBleed.pde).
+  drawRectLidBleed(pg, img, lidW, lidH, uOff, uScale, vOff, vScale);
   pg.popMatrix();
 }
 
@@ -798,66 +809,15 @@ void drawTessellatedPolygonLidVarToPG(PGraphics pg, float[] sidePx, PImage img, 
   pg.pushMatrix();
   pg.rotate(-angle0);
 
-  float imgCX = img.width * 0.5f;
-  float imgCY = img.height * 0.5f;
-  float uvRadius = min(img.width, img.height) * 0.5f;
-
-  pg.noStroke();
-  pg.textureMode(IMAGE);
-  pg.textureWrap(CLAMP);
-  pg.hint(ENABLE_TEXTURE_MIPMAPS);
-
-  pg.beginShape(TRIANGLES);
-  pg.texture(img);
-
-  float ang = ang0;
+  // The chord polygon drawPolygonLidVar_Legacy() cuts, in the same frame.
+  PVector[] rim = new PVector[n];
+  float ra = ang0;
   for (int side = 0; side < n; side++) {
-    float s = sidePx[side];
-    float theta = 2.0f * (float)Math.asin(_clampf(s/(2.0f*R), 1e-6f, 0.999999f));
-
-    float angle1 = ang;
-    float angle2 = ang + theta;
-
-    for (int ring = 0; ring < density; ring++) {
-      float r0 = (float)ring / density;
-      float r1 = (float)(ring + 1) / density;
-
-      for (int arc = 0; arc < density; arc++) {
-        float a0 = lerp(angle1, angle2, (float)arc / density);
-        float a1 = lerp(angle1, angle2, (float)(arc + 1) / density);
-
-        float x00 = cos(a0) * r0 * R;
-        float y00 = sin(a0) * r0 * R;
-        float x10 = cos(a1) * r0 * R;
-        float y10 = sin(a1) * r0 * R;
-        float x01 = cos(a0) * r1 * R;
-        float y01 = sin(a0) * r1 * R;
-        float x11 = cos(a1) * r1 * R;
-        float y11 = sin(a1) * r1 * R;
-
-        float u00 = imgCX + cos(a0) * r0 * uvRadius;
-        float v00 = imgCY + sin(a0) * r0 * uvRadius;
-        float u10 = imgCX + cos(a1) * r0 * uvRadius;
-        float v10 = imgCY + sin(a1) * r0 * uvRadius;
-        float u01 = imgCX + cos(a0) * r1 * uvRadius;
-        float v01 = imgCY + sin(a0) * r1 * uvRadius;
-        float u11 = imgCX + cos(a1) * r1 * uvRadius;
-        float v11 = imgCY + sin(a1) * r1 * uvRadius;
-
-        pg.vertex(x00, y00, u00, v00);
-        pg.vertex(x10, y10, u10, v10);
-        pg.vertex(x01, y01, u01, v01);
-
-        pg.vertex(x10, y10, u10, v10);
-        pg.vertex(x11, y11, u11, v11);
-        pg.vertex(x01, y01, u01, v01);
-      }
-    }
-
-    ang += theta;
+    rim[side] = new PVector(R * cos(ra), R * sin(ra));
+    ra += 2.0f * (float)Math.asin(_clampf(sidePx[side] / (2.0f * R), 1e-6f, 0.999999f));
   }
-
-  pg.endShape();
+  float uvRadius = min(img.width, img.height) * 0.5f;
+  drawLidFanToPG(pg, img, rim, img.width * 0.5f, img.height * 0.5f, uvRadius / R, density);
   pg.popMatrix();
 }
 

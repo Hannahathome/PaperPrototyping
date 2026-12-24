@@ -387,14 +387,20 @@ class Toolbar {
           assemblyShowTemplate = false;
           if (sidebar != null) sidebar.refreshTabsForAssemblyMode();
         }
-        // Hollow / double-wall mode is not available in workshop mode
-        if (hollowMode) {
-          hollowMode = false;
-          if (tHollowMode != null) tHollowMode.setValue(0);
-          setParams(false);
-        }
+        // Hollow shapes stay available. Kresling patterns do not (the toggle's handler
+        // restores the plain strip)...
+        if (kreslingMode && tKresling != null) tKresling.setValue(0);
+        // ...or the base plate, whose Print sub-tab goes away.
+        baseEnabled = false;
+        baseOnly = false;
+        if (tBaseEnabled != null) tBaseEnabled.setValue(0);
+        if (tBaseOnly != null) tBaseOnly.setValue(0);
+        if (sidebar != null && sidebar.activePrintTab >= printTabCount()) sidebar.activePrintTab = 0;
+        // Cuboid mode and Load JSON are hidden too (UI.pde, SidebarPanel.pde); a shape that
+        // already is a cuboid keeps it.
       }
-      updateSidebarControlsVisibility();  // apply hollow toggle show/hide
+      updateSidebarControlsVisibility();  // apply hollow / kresling / cuboid / base show/hide
+      layoutSecondaryToggles();           // the advanced grid closes up around what is hidden
       setup();  // rebuild toolbar so the Assembly button appears/disappears
       update();
       println("[Toolbar] Workshop mode: " + workshopMode);
