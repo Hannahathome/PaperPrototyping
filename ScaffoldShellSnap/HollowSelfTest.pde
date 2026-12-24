@@ -158,6 +158,29 @@ float htHolesApart() {
   return worst;
 }
 
+// Every inner slit's middle lies half an edge away from the nearest hole tab of the child's
+// donut lid: the slits take the inner wall's tabs, which interlock with the lid's.
+boolean htSlitsBetweenHoleTabs(Connection c) {
+  ShapeSpec ch = shapes.get(c.childShapeIdx);
+  loadGlobalsFrom(ch);
+  setParams(false);
+  ArrayList<TabSpot> tabs = lidInnerTabSpots(c, c.childFlipped);
+  InnerShape in = innerShapeOf(ch);
+  float e = in.edgeMM(c.childFlipped), ap = (e / 2) / tan(PI / in.n);
+  float half = atan2(e / 4, ap);   // a quarter edge round from the edge's middle
+  for (PVector[] sl : innerSlitsMM(c)) {
+    PVector m = PVector.add(sl[0], sl[1]).mult(0.5);
+    float nearest = TWO_PI;
+    for (TabSpot t : tabs) {
+      PVector p = childLidToFaceMM(c, t.at);
+      float d = abs(atan2(sin(m.heading() - p.heading()), cos(m.heading() - p.heading())));
+      nearest = min(nearest, d);
+    }
+    if (nearest < half) return false;   // on a tab's own half it would be next to nothing
+  }
+  return tabs.size() > 0;
+}
+
 Connection htJoin(int host, int child, boolean onTop, boolean flipped) {
   Connection c = new Connection(host, child, onTop ? FACE_LID_TOP : FACE_LID_BOT, 0, new PVector(0, 0));
   c.childFlipped = flipped;
@@ -212,6 +235,13 @@ void hollowJointTests(ShapeSpec saved) {
   c = htJoin(2, 1, true, false);
   htCheck("tube on a solid lid of its own size: inner slits only", outerSlitsMM(c).size() == 0 && innerSlitsMM(c).size() == 6
           && !connectionCutsNothing(c), "");
+  htCheck("it goes in without its donut lid", jointDropsChildLid(c) && !lidPrinted(shapes.get(1), false)
+          && lidPrinted(shapes.get(1), true), "");
+  htCheck("its inner slits miss the donut lid's hole tabs, half an edge over", htSlitsBetweenHoleTabs(c), "");
+  ArrayList<Connection> joined = connections;
+  connections = new ArrayList<Connection>();
+  htCheck("detached, the lid comes back", lidPrinted(shapes.get(1), false), "");
+  connections = joined;
   c = htJoin(1, 2, true, false);
   htCheck("solid on a tube of its own size: nothing cut", connectionCutsNothing(c), "");
   c = new Connection(3, 1, FACE_SIDE, 0, new PVector(0, 0));

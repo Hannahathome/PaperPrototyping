@@ -34,7 +34,7 @@ Requires the **ControlP5** library. It reads no files.
 The sidebar has these sections:
 
 - **Shell:** sides, top and bottom diameter, height, the top and bottom lids, and
-  **Inner flaps** with their tab depth (see below).
+  the two sets of **inner flaps** (strip and lid) with their depth (see below).
 - **Scaffold:** strut radius, clearance, wall flap length (ScaffoldShell's
   `wall_flap_length_mm`, default 8), two posts per rig face with their spacing, and
   **Half-sections in blue**, which colours the flat cut face of each wall strut's top
@@ -52,17 +52,30 @@ Diameters are **circumscribed** diameters (2 × centre-to-corner). ScaffoldShell
 
 ## Inner flaps
 
-**Inner flaps** shows the glue tabs on each wall panel's top and bottom edge, folded flat
-inward where they sit under the lids. Each tab spans half its edge and has the net's shape:
-a straight neck for 0.8 of its depth, then narrowing toward the tip. Seen upright from
-outside, the bottom tab is on the left half of its edge and the top tab on the right half,
-as the net puts them. **Tab depth** defaults to ScaffoldShell's 10 mm and is clamped as
-there: at most half of either edge, and half the panel's slant height.
+The shell has two sets of inner flaps, as in ScaffoldShell's templates. Each has its own
+toggle:
 
-The tabs are tinted paper with a blue outline. In panel c they show through the see-through
-shell. In panel a they are inside the closed shell, so turn a lid off to see them. A tab
-under a lid that is shown gets no outline there; otherwise the outline would show through
-the lid.
+- **Strip flaps:** on the wall strip, one on each panel's bottom and top edge, folded flat
+  inward so they sit under the lids.
+- **Lid flaps:** on the lids, one on each lid edge, folded so they lie flat against the
+  inside of the walls.
+
+All flaps have the template shape: half their edge wide, a short straight neck, then angled
+sides toward the tip. Lid flaps are straight for only 0.2 of their depth, so they are clearly
+angled; strip flaps are straight for 0.8 of it, so only their corners are cut off.
+On every edge the strip's flap and the lid's flap take
+the two different halves. Seen upright from outside, the bottom edge has the strip flap on
+the left and the lid flap on the right; the top edge has them the other way round.
+**Flap depth** defaults to ScaffoldShell's 10 mm and is clamped as there: at most half of
+either edge, and half the panel's slant height.
+
+The flaps are grey, a step darker than the paper, with dark-grey outlines like the shell.
+**Colour flaps** tells the two sets apart instead. The strip is blue: its flaps, their
+outlines and the shell's wall edges. The lids are orange: their flaps, outlines and the rims
+of the lids that are shown. A rim whose lid is hidden takes the strip's blue. In panel c they show through the see-through shell, and take the **Overlay opacity** like the shell does: faces only, with the outlines kept solid. In panel a they are inside the
+closed shell, so turn a lid off to see them. Outlines would show through opaque paper, so
+panel a leaves out outlines under a lid that is shown, and draws lid-flap outlines only
+while a lid is off.
 
 ## Snap-fit rigs
 
@@ -143,6 +156,11 @@ render of the same frame:
   cut by the top trimming slice along one horizontal plane. So all wall-strut tops end
   flat and at the same height, which is what the lid sits on. A rig post that reaches
   that plane is cut by it too.
+- **The taper faces the lid flap (differs from the .scad).** The wedge makes room for the
+  top lid's flap that folds down beside the strut, so here it is always on that flap's side.
+  The exported .scad only does this when the shell widens upward. When the shell narrows
+  upward its tapers are on the opposite side, and on a straight prism they all face the same
+  direction.
 - Every other strut is a plain `cylinder()` with flat ends. The only spheres are at the
   bottom cage corners and at each rig post's base.
 

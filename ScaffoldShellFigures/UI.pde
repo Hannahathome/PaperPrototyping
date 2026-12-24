@@ -41,8 +41,9 @@ void setupUI() {
   slider("bottomDiameter", "Bottom diameter (mm)", 5, 200, 1, bottomDiameter);
   slider("shellHeight",    "Height (mm)",          5, 200, 1, shellHeight);
   toggleRow("showTopLid", "Top lid", "showBottomLid", "Bottom lid");
-  toggleRow("showInnerFlaps", "Inner flaps (glue tabs)", null, null);
-  slider("tabDepth", "Tab depth (mm)", 0, 30, 1, tabDepth);
+  toggleRow("showStripFlaps", "Strip flaps", "showLidFlaps", "Lid flaps");
+  slider("tabDepth", "Flap depth (mm)", 0, 30, 1, tabDepth);
+  toggleRow("colourFlaps", "Colour flaps: strip blue, lids orange", null, null);
 
   header("Scaffold");
   slider("strutRadius",  "Strut radius (mm)",  0.3, 4, 2, strutRadius);
@@ -88,7 +89,7 @@ void setupUI() {
 // ---------------------------------------------------------------------------
 
 void header(String label) {
-  uiY += 10;
+  uiY += 6;
   headerText.add(label.toUpperCase());
   headerY.add(uiY);
   uiY += 14;

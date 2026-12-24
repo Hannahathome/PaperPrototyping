@@ -19,7 +19,8 @@
 // and each one reads left to right from inside (drawInnerWall3D).
 //
 // The sidebar shows these settings when Texture is switched to "Inside" (only offered for a
-// hollow shape). The controls are drawn and hit-tested here, from one set of rects.
+// hollow shape), laid out as the outer wall's editor, and Edit opens the same crop editor.
+// The controls are drawn and hit-tested here, from one set of rects.
 //----------------------------------------------------------------------
 
 class InnerTex {
@@ -27,6 +28,8 @@ class InnerTex {
   PImage strip;
   PImage[] panels = new PImage[0];
   boolean[] panelOn = new boolean[0];
+  PImage[] origPanels = new PImage[0];   // as uploaded, before the crop editor: its Reset
+  PImage origStrip;
   boolean fillOn = false;
   color fill = color(255);
 
@@ -34,6 +37,7 @@ class InnerTex {
   void ensure(int n) {
     if (panels.length < n) panels = (PImage[]) expand(panels, n);
     if (panelOn.length < n) panelOn = expand(panelOn, n);
+    if (origPanels.length < n) origPanels = (PImage[]) expand(origPanels, n);
   }
 
   boolean hasTexture() {
@@ -214,34 +218,54 @@ float[] itxSwatchRect(int i) {
   return new float[]{ sidebar.x + SIDEBAR_PADDING + i * (ITX_SW + ITX_SW_GAP), itxSwatchRowY(), ITX_SW, ITX_SW };
 }
 
-// Mode buttons: 0 None, 1 Per Panel, 2 Strip
-float[] itxModeRect(int i) {
-  float y = sidebar.contentY + SIDEBAR_PADDING + 44;
-  float bw = (sidebar.w - 2 * SIDEBAR_PADDING - 2 * 6) / 3.0;
-  return new float[]{ sidebar.x + SIDEBAR_PADDING + i * (bw + 6), y, bw, 31 };
+// The Inside view is laid out as the Outside one: the same sub-tab row, the same grey upload
+// area (SidebarPanel.textureAreaRect), the same action buttons and panel rows, so the two
+// read as one editor. Only the tabs differ: the inner wall has Per Panel and Strip.
+int innerTexTab = 0;          // 0 Per Panel, 1 Strip, when the inner wall has no mode yet
+float innerScrollY = 0;       // the inner panel list's own scroll
+
+// Sub-tab i (0 Per Panel, 1 Strip), in the outer tab row's first two slots.
+float[] itxTabRect(int i) {
+  float tw = (sidebar.w - 5 * SIDEBAR_PADDING) / 4;
+  return new float[]{ sidebar.x + SIDEBAR_PADDING + i * (tw + SIDEBAR_PADDING / 2),
+                      sidebar.contentY + SIDEBAR_PADDING + 44, tw, 31 };
 }
 
-float itxAreaTop() { return sidebar.contentY + SIDEBAR_PADDING + 44 + 31 + SIDEBAR_PADDING; }
-
-// Per panel: 0 = Apply first to all, 1 = Clear all
-float[] itxPanelActionRect(int i) {
-  float bw = (sidebar.w - 2 * SIDEBAR_PADDING - 6) / 2.0;
-  return new float[]{ sidebar.x + SIDEBAR_PADDING + i * (bw + 6), itxAreaTop(), bw, 26 };
+int itxActiveTab(InnerTex t) {
+  if (t.mode == TEX_PER_PANEL) return 0;
+  if (t.mode == TEX_STRIP_BENT) return 1;
+  return innerTexTab;
 }
 
-final int ITX_COLS = 3;
-// A panel's cell: { x, y, w, h }; its small clear box is the last 22 px.
-float[] itxPanelCellRect(int k) {
-  float gap = 6;
-  float cw = (sidebar.w - 2 * SIDEBAR_PADDING - (ITX_COLS - 1) * gap) / ITX_COLS;
-  float y0 = itxAreaTop() + 26 + 10;
-  return new float[]{ sidebar.x + SIDEBAR_PADDING + (k % ITX_COLS) * (cw + gap), y0 + (k / ITX_COLS) * (26 + gap), cw, 26 };
+// Per panel: 0 = Restore All to Default, 1 = Apply to All (the outer panelActionRect)
+float[] itxPanelActionRect(int i) { return sidebar.panelActionRect(i); }
+
+float itxPanelScrollMax(int n) {
+  float[] v = sidebar.panelListViewport();
+  return max(0, n * SidebarPanel.PANEL_ROW_H - v[3]);
 }
 
-// Strip: 0 = Upload / Replace, 1 = Remove
+// Row k: { x, y, w, h }, scrolled, as panelRowRect
+float[] itxPanelRowRect(int k) {
+  float[] v = sidebar.panelListViewport();
+  return new float[]{ v[0], v[1] + k * SidebarPanel.PANEL_ROW_H - innerScrollY, v[2], 24 };
+}
+
+final float ITX_LABEL_W = 72, ITX_TOGGLE_W = 50, ITX_ROW_GAP = 7;
+
+float[] itxToggleRect(float[] r) { return new float[]{ r[0] + ITX_LABEL_W, r[1], ITX_TOGGLE_W, r[3] }; }
+
+float[] itxUploadRect(float[] r, int n) {
+  float lw = r[2] - (itxPanelScrollMax(n) > 0 ? 8 : 0);
+  float ux = r[0] + ITX_LABEL_W + ITX_TOGGLE_W + ITX_ROW_GAP;
+  return new float[]{ ux, r[1], lw - (ux - r[0]), r[3] };
+}
+
+// Strip: 0 = Restore to Default, 1 = Upload / Edit Strip (as drawStripUploadButton)
 float[] itxStripRect(int i) {
-  float bw = sidebar.w - 2 * SIDEBAR_PADDING;
-  return new float[]{ sidebar.x + SIDEBAR_PADDING, itxAreaTop() + i * (44 + 8), bw, i == 0 ? 44 : 28 };
+  float[] a = sidebar.textureAreaRect();
+  float bx = a[0] + SIDEBAR_PADDING, bw = a[2] - 2 * SIDEBAR_PADDING, by = a[1] + 30 + 20;
+  return i == 0 ? new float[]{ bx, by, bw, 28 } : new float[]{ bx, by + 38, bw, 44 };
 }
 
 boolean itxOver(float[] r) {
@@ -322,61 +346,119 @@ void drawInnerTexContent() {
   }
   drawTexSideSwitch();
 
-  String[] modes = { "None", "Per Panel", "Strip" };
-  int[] modeOf = { TEX_NONE, TEX_PER_PANEL, TEX_STRIP_BENT };
-  for (int i = 0; i < 3; i++) itxButton(itxModeRect(i), modes[i], t.mode == modeOf[i], true);
+  int tab = itxActiveTab(t);
+  String[] tabs = { "Per Panel", "Strip" };
+  for (int i = 0; i < 2; i++) itxButton(itxTabRect(i), tabs[i], tab == i, true);
 
-  float sx = sidebar.x + SIDEBAR_PADDING, aw = sidebar.w - 2 * SIDEBAR_PADDING;
+  // The grey upload area, as the outside's
+  float[] a = sidebar.textureAreaRect();
+  fill(245);
+  stroke(200);
+  strokeWeight(1);
+  rect(a[0], a[1], a[2], a[3], 4);
+  noStroke();
+  fill(100);
+  textAlign(CENTER, TOP);
+  uiText(11);
+  text(tab == 0 ? "Upload texture for each inner panel" : "Upload continuous inner strip texture",
+       a[0] + a[2] / 2, a[1] + 10);
+
   if (n == 0) {
     fill(160, 60, 60);
-    textAlign(LEFT, TOP);
-    uiText(11);
-    text("The wall is too thick to leave an inner wall.", sx, itxAreaTop());
-  } else if (t.mode == TEX_PER_PANEL) {
-    boolean any = false;
-    for (int k = 0; k < n; k++) any |= t.panels[k] != null;
-    itxButton(itxPanelActionRect(0), "Apply first to all", false, any);
-    itxButton(itxPanelActionRect(1), "Clear all", false, any);
-    for (int k = 0; k < n; k++) {
-      float[] r = itxPanelCellRect(k);
-      boolean has = t.panels[k] != null;
-      float[] main = { r[0], r[1], r[2] - (has ? 24 : 0), r[3] };
-      itxButton(main, "Panel " + (k + 1) + (has ? (t.panelOn[k] ? "  ✓" : "  off") : "  +"), has && t.panelOn[k], true);
-      if (has) itxButton(new float[]{ r[0] + r[2] - 22, r[1], 22, r[3] }, "×", false, true);
-    }
-    float[] last = itxPanelCellRect(n - 1);
-    fill(110);
-    textAlign(LEFT, TOP);
-    uiText(10);
-    text("Click a panel to upload; click again to switch it on or off.\n× removes its image. Panel 1 is the left one on the sheet.",
-         sx, last[1] + last[3] + 10);
-  } else if (t.mode == TEX_STRIP_BENT) {
-    itxButton(itxStripRect(0), t.strip == null ? "Upload Strip" : "Replace Strip", false, true);
-    itxButton(itxStripRect(1), "Remove Strip", false, t.strip != null);
-    float[] r1 = itxStripRect(1);
-    fill(110);
-    textAlign(LEFT, TOP);
-    uiText(10);
-    String info = t.strip == null ? "One image bent round the whole inner wall."
-                                  : t.strip.width + " x " + t.strip.height + " px, bent round the whole inner wall.";
-    text(info, sx, r1[1] + r1[3] + 10);
+    textAlign(CENTER, TOP);
+    text("The wall is too thick to leave an inner wall.", a[0] + a[2] / 2, a[1] + 40);
+  } else if (tab == 0) {
+    drawInnerPanelRows(t, n);
   } else {
-    fill(110);
-    textAlign(LEFT, TOP);
-    uiText(10);
-    text("No image on the inner wall. Pick Per Panel or Strip,\nor a fill colour above.", sx, itxAreaTop());
+    itxColorButton(itxStripRect(0), "Restore to Default", color(160, 60, 60), color(180, 70, 70), true, 11);
+    float[] up = itxStripRect(1);
+    itxColorButton(up, t.strip == null ? "Upload Strip" : "Edit Strip", color(100, 100, 110), color(120, 120, 130), true, 13);
+    if (t.strip != null) {
+      fill(80);
+      textAlign(CENTER, CENTER);
+      uiText(10);
+      text(t.strip.width + "x" + t.strip.height + " px", up[0] + up[2] / 2, up[1] + up[3] + 15);
+    }
   }
+
   fill(110);
-  textAlign(LEFT, BOTTOM);
+  textAlign(LEFT, TOP);
   uiText(10);
-  text("The inner wall's printed side faces into the hole.", sx, sidebar.contentY + sidebar.contentHeight - 160);
+  text("The inner wall's printed side faces into the hole.", a[0], a[1] + a[3] + 8);
   popStyle();
+}
+
+// A filled button in the outside editor's colours.
+void itxColorButton(float[] r, String label, color base, color hover, boolean enabled, int size) {
+  boolean hov = enabled && itxOver(r);
+  noStroke();
+  fill(!enabled ? color(150, 150, 155) : hov ? hover : base);
+  rect(r[0], r[1], r[2], r[3], 4);
+  fill(enabled ? color(255) : color(205));
+  textAlign(CENTER, CENTER);
+  uiText(size);
+  text(label, r[0] + r[2] / 2, r[1] + r[3] / 2);
+}
+
+// The first panel with an image switched on: what Apply to All copies.
+int innerPanelSource(InnerTex t, int n) {
+  for (int k = 0; k < n; k++) if (t.panels[k] != null && t.panelOn[k]) return k;
+  return -1;
+}
+
+// "Panel k:  [ON/OFF]  [Upload / Edit]" rows, scrolling, as drawPerPanelUploadButtons.
+void drawInnerPanelRows(InnerTex t, int n) {
+  itxColorButton(itxPanelActionRect(0), "Restore All to Default", color(160, 60, 60), color(180, 70, 70), true, 10);
+  itxColorButton(itxPanelActionRect(1), "Apply to All", color(45, 120, 75), color(55, 145, 90), innerPanelSource(t, n) >= 0, 10);
+
+  float[] v = sidebar.panelListViewport();
+  innerScrollY = constrain(innerScrollY, 0, itxPanelScrollMax(n));
+  clip(v[0], v[1], v[2], v[3]);
+  for (int k = 0; k < n; k++) {
+    float[] r = itxPanelRowRect(k);
+    if (r[1] + r[3] < v[1] || r[1] > v[1] + v[3]) continue;
+    fill(80);
+    textAlign(LEFT, CENTER);
+    uiText(11);
+    text("Panel " + (k + 1) + ":", r[0], r[1] + r[3] / 2);
+    float[] tg = itxToggleRect(r);
+    boolean on = t.panelOn[k];
+    noStroke();
+    fill(on ? color(50, 150, 50) : itxOver(tg) ? color(170, 170, 170) : color(150, 150, 150));
+    rect(tg[0], tg[1], tg[2], tg[3], 4);
+    fill(255);
+    textAlign(CENTER, CENTER);
+    uiText(10);
+    text(on ? "ON" : "OFF", tg[0] + tg[2] / 2, tg[1] + tg[3] / 2);
+    itxColorButton(itxUploadRect(r, n), t.panels[k] != null ? "Edit" : "Upload",
+                   color(100, 100, 110), color(120, 120, 130), true, 10);
+  }
+  noClip();
+
+  float max = itxPanelScrollMax(n);
+  if (max > 0) {
+    float trackX = v[0] + v[2] - 6;
+    fill(225);
+    rect(trackX, v[1], 5, v[3], 2);
+    float thumbH = max(24, v[3] * v[3] / (n * SidebarPanel.PANEL_ROW_H));
+    fill(150);
+    rect(trackX, v[1] + (v[3] - thumbH) * (innerScrollY / max), 5, thumbH, 2);
+  }
+}
+
+boolean handleInnerTexWheel(float count) {
+  float[] v = sidebar.panelListViewport();
+  if (mouseX < sidebar.x || mouseX > sidebar.x + sidebar.w || mouseY < v[1] || mouseY > v[1] + v[3]) return false;
+  InnerTex t = selectedInnerTex();
+  int n = innerPanelCount();
+  if (itxActiveTab(t) != 0 || itxPanelScrollMax(n) <= 0) return false;
+  innerScrollY = constrain(innerScrollY + count * SidebarPanel.PANEL_ROW_H * 0.6, 0, itxPanelScrollMax(n));
+  return true;
 }
 
 // Clicks on the Inside view. Swallows every click in the content, so nothing of the
 // Outside view underneath answers.
 boolean handleInnerTexClick() {
-  ShapeSpec s = shapes.get(selectedShapeIdx);
   InnerTex t = selectedInnerTex();
   int n = innerPanelCount();
   t.ensure(n);
@@ -388,37 +470,54 @@ boolean handleInnerTexClick() {
       return true;
     }
   }
-  int[] modeOf = { TEX_NONE, TEX_PER_PANEL, TEX_STRIP_BENT };
-  for (int i = 0; i < 3; i++) {
-    if (itxOver(itxModeRect(i))) { t.mode = modeOf[i]; redraw(); return true; }
+  for (int i = 0; i < 2; i++) {
+    if (itxOver(itxTabRect(i))) {
+      innerTexTab = i;
+      t.mode = i == 0 ? TEX_PER_PANEL : TEX_STRIP_BENT;
+      redraw();
+      return true;
+    }
   }
-  if (n > 0 && t.mode == TEX_PER_PANEL) {
+  if (n == 0) return true;
+  if (itxActiveTab(t) == 0) {
     if (itxOver(itxPanelActionRect(0))) {
-      PImage first = null;
-      for (int k = 0; k < n && first == null; k++) if (t.panels[k] != null) first = t.panels[k];
-      if (first != null) for (int k = 0; k < n; k++) { t.panels[k] = first; t.panelOn[k] = true; }
+      for (int k = 0; k < t.panels.length; k++) { t.panels[k] = null; t.panelOn[k] = false; t.origPanels[k] = null; }
       return true;
     }
     if (itxOver(itxPanelActionRect(1))) {
-      for (int k = 0; k < t.panels.length; k++) { t.panels[k] = null; t.panelOn[k] = false; }
+      int src = innerPanelSource(t, n);
+      if (src >= 0) for (int k = 0; k < n; k++) {
+        t.panels[k] = t.panels[src];
+        t.origPanels[k] = t.origPanels[src];
+        t.panelOn[k] = true;
+      }
       return true;
     }
+    float[] v = sidebar.panelListViewport();
+    if (mouseY < v[1] || mouseY > v[1] + v[3]) return true;
     for (int k = 0; k < n; k++) {
-      float[] r = itxPanelCellRect(k);
-      if (!itxOver(r)) continue;
-      boolean has = t.panels[k] != null;
-      if (has && mouseX >= r[0] + r[2] - 22) { t.panels[k] = null; t.panelOn[k] = false; }
-      else if (has) t.panelOn[k] = !t.panelOn[k];
-      else selectInnerPanelTexture(selectedShapeIdx, k);
+      float[] r = itxPanelRowRect(k);
+      if (itxOver(itxToggleRect(r))) { t.panelOn[k] = !t.panelOn[k]; return true; }
+      if (itxOver(itxUploadRect(r, n))) {
+        if (t.panels[k] != null) editInnerPanelTexture(selectedShapeIdx, k);
+        else selectInnerPanelTexture(selectedShapeIdx, k);
+        return true;
+      }
+    }
+  } else {
+    if (itxOver(itxStripRect(0))) { t.strip = null; t.origStrip = null; return true; }
+    if (itxOver(itxStripRect(1))) {
+      if (t.strip != null) editInnerStripTexture(selectedShapeIdx);
+      else selectInnerStripTexture(selectedShapeIdx);
       return true;
     }
-  }
-  if (n > 0 && t.mode == TEX_STRIP_BENT) {
-    if (itxOver(itxStripRect(0))) { selectInnerStripTexture(selectedShapeIdx); return true; }
-    if (itxOver(itxStripRect(1))) { t.strip = null; return true; }
   }
   return true;
 }
+
+// ---------------------------------------------------------------------------
+// Uploading and editing (the crop editor, as for the outer wall)
+// ---------------------------------------------------------------------------
 
 // The file dialogs answer on another thread, after the selection may have changed: the
 // shape and panel are kept from when the dialog was opened.
@@ -436,10 +535,18 @@ void innerPanelTextureSelected(File f) {
   if (img == null || img.width <= 0) return;
   ShapeSpec s = shapes.get(innerUploadShape);
   if (s.innerTex == null) s.innerTex = new InnerTex();
-  s.innerTex.ensure(innerUploadPanel + 1);
-  s.innerTex.panels[innerUploadPanel] = img;
-  s.innerTex.panelOn[innerUploadPanel] = true;
-  s.innerTex.mode = TEX_PER_PANEL;
+  InnerTex t = s.innerTex;
+  int k = innerUploadPanel;
+  t.ensure(k + 1);
+  t.panels[k] = img;
+  t.origPanels[k] = null;   // a new image: Reset in the editor goes back to this one
+  t.panelOn[k] = true;
+  t.mode = TEX_PER_PANEL;
+  // Uploaded from inside the crop editor: reopen it on the new image
+  if (cropperActive && imageCropper.innerShape == innerUploadShape &&
+      imageCropper.cropperMode == CROP_MODE_PANEL && imageCropper.cropperPanelIndex == k) {
+    editInnerPanelTexture(innerUploadShape, k);
+  }
   redraw();
 }
 
@@ -455,6 +562,57 @@ void innerStripTextureSelected(File f) {
   ShapeSpec s = shapes.get(innerUploadShape);
   if (s.innerTex == null) s.innerTex = new InnerTex();
   s.innerTex.strip = img;
+  s.innerTex.origStrip = null;
   s.innerTex.mode = TEX_STRIP_BENT;
+  if (cropperActive && imageCropper.innerShape == innerUploadShape && imageCropper.cropperMode == CROP_MODE_STRIP) {
+    editInnerStripTexture(innerUploadShape);
+  }
   redraw();
+}
+
+void editInnerPanelTexture(int shapeIdx, int k) {
+  InnerTex t = shapes.get(shapeIdx).innerTex;
+  if (t == null || k >= t.panels.length || t.panels[k] == null) return;
+  if (t.origPanels[k] == null) t.origPanels[k] = t.panels[k].get();
+  imageCropper.openInner(CROP_MODE_PANEL, k, t.panels[k], shapeIdx);
+}
+
+void editInnerStripTexture(int shapeIdx) {
+  InnerTex t = shapes.get(shapeIdx).innerTex;
+  if (t == null || t.strip == null) return;
+  if (t.origStrip == null) t.origStrip = t.strip.get();
+  imageCropper.openInner(CROP_MODE_STRIP, -1, t.strip, shapeIdx);
+}
+
+// The crop box's shape for an inner panel / the whole inner strip: width over height, and
+// the width in mm. Read from the loaded shape's inner wall (the cropper opens on it).
+float[] innerCropAspect(int mode, int k) {
+  InnerWall w = innerWallOf();
+  if (w == null || w.h <= 0) return null;
+  float wpx = 0;
+  if (mode == CROP_MODE_PANEL) wpx = w.perEdge ? w.bot[constrain(k, 0, w.n - 1)] : w.bot[0];
+  else for (int i = 0; i < w.n; i++) wpx += w.perEdge ? w.bot[i] : w.bot[0];
+  return new float[]{ wpx / w.h, wpx / MM };
+}
+
+// The editor's Apply / Reset / Upload for an inner-wall image.
+void innerCropApply(int shapeIdx, int mode, int k, PImage img) {
+  if (shapeIdx < 0 || shapeIdx >= shapes.size()) return;
+  InnerTex t = shapes.get(shapeIdx).innerTex;
+  if (t == null) return;
+  if (mode == CROP_MODE_PANEL) { t.ensure(k + 1); t.panels[k] = img; }
+  else if (mode == CROP_MODE_STRIP) t.strip = img;
+}
+
+PImage innerCropOriginal(int shapeIdx, int mode, int k) {
+  if (shapeIdx < 0 || shapeIdx >= shapes.size()) return null;
+  InnerTex t = shapes.get(shapeIdx).innerTex;
+  if (t == null) return null;
+  if (mode == CROP_MODE_PANEL) return k >= 0 && k < t.origPanels.length ? t.origPanels[k] : null;
+  return t.origStrip;
+}
+
+void innerCropUpload(int shapeIdx, int mode, int k) {
+  if (mode == CROP_MODE_PANEL) selectInnerPanelTexture(shapeIdx, k);
+  else selectInnerStripTexture(shapeIdx);
 }

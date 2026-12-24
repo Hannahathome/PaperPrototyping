@@ -988,11 +988,13 @@ void drawPrismWireframe(PGraphics pg) {
     drawInnerWall3D(pg, topVertsInner, botVertsInner);
   }
   
-  // Draw top lid (donut shape if hollow)
-  if (!wireframeMode) {
-  if (wrapActive() && sidebar != null && sidebar.topLidEnabled) {
+  // Draw top lid (donut shape if hollow). A lid a joint leaves out (HollowJoint.pde) is not
+  // drawn. A wrapped lid the wrap counts as buried gets no artwork, but it is still there, and
+  // a hollow shape on it shows it through its hole -- so it is drawn plain, like the print.
+  if (!wireframeMode && !loadedLidDropped(true)) {
+  if (wrapActive() && sidebar != null && sidebar.topLidEnabled && !wrapCapHidden(true)) {
     drawWrapCap3D(pg, topVerts, true);
-  } else if (sidebar != null && sidebar.topLidEnabled && lidImgTop != null) {
+  } else if (!wrapActive() && sidebar != null && sidebar.topLidEnabled && lidImgTop != null) {
     if (hollowMode && topVertsInner != null) {
       drawTexturedLidDonut(pg, topVerts, topVertsInner, lidImgTop, false);
     } else {
@@ -1033,11 +1035,11 @@ void drawPrismWireframe(PGraphics pg) {
   }
   } // end !wireframeMode
   
-  // Draw bottom lid (donut shape if hollow)
-  if (!wireframeMode) {
-  if (wrapActive() && sidebar != null && sidebar.bottomLidEnabled) {
+  // Draw bottom lid (donut shape if hollow), on the same terms as the top one.
+  if (!wireframeMode && !loadedLidDropped(false)) {
+  if (wrapActive() && sidebar != null && sidebar.bottomLidEnabled && !wrapCapHidden(false)) {
     drawWrapCap3D(pg, botVerts, false);
-  } else if (sidebar != null && sidebar.bottomLidEnabled && lidImgBot != null) {
+  } else if (!wrapActive() && sidebar != null && sidebar.bottomLidEnabled && lidImgBot != null) {
     if (lidIsRing(false) && botVertsInner != null) {
       drawTexturedLidDonut(pg, botVerts, botVertsInner, lidImgBot, true);
     } else {

@@ -172,6 +172,15 @@ void drawInnerWall(boolean showMesh) {
 
     boolean whole = p.to - p.from == w.n;
     float[] saved = innerWallParamsBegin(w);
+    // How to roll it, past its right-hand end: printed side towards the hole, so its tabs fall
+    // between the donut lid's hole tabs and its texture shows (drawBottomTabContour, api.pde)
+    float[] box = p.box != null ? p.box : panelRangeAABB(w.top, w.bot, w.h, 0, w.n);
+    pushStyle();
+    fill(0);
+    textAlign(LEFT, CENTER);
+    textSize(11);
+    text("printed side\nfaces the hole", p.x + box[2] + 3 * MM_current, p.y + w.h / 2);
+    popStyle();
     pushMatrix();
     if (w.perEdge) {
       if (whole) {

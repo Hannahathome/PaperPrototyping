@@ -244,17 +244,22 @@ void drawCasing3D(PGraphics pg, int idx) {
     pg.endShape(CLOSE);
   }
 
-  pg.beginShape();
-  for (int i = 0; i < n; i++) pg.vertex(topVerts[i].x, topVerts[i].y, topVerts[i].z);
-  casingHoleContours(pg, holes, -1);
-  // Both rings run the same way round, so a hole takes the opposite order to its lid.
-  if (hollow) casingInnerContour(pg, topInner, true);
-  pg.endShape(CLOSE);
+  // A lid a joint leaves out (HollowJoint.pde) is not there.
+  if (!loadedLidDropped(true)) {
+    pg.beginShape();
+    for (int i = 0; i < n; i++) pg.vertex(topVerts[i].x, topVerts[i].y, topVerts[i].z);
+    casingHoleContours(pg, holes, -1);
+    // Both rings run the same way round, so a hole takes the opposite order to its lid.
+    if (hollow) casingInnerContour(pg, topInner, true);
+    pg.endShape(CLOSE);
+  }
 
-  pg.beginShape();
-  for (int i = n - 1; i >= 0; i--) pg.vertex(botVerts[i].x, botVerts[i].y, botVerts[i].z);
-  if (hollow && lidIsRing(false)) casingInnerContour(pg, botInner, false);   // closed at the bottom: no hole
-  pg.endShape(CLOSE);
+  if (!loadedLidDropped(false)) {
+    pg.beginShape();
+    for (int i = n - 1; i >= 0; i--) pg.vertex(botVerts[i].x, botVerts[i].y, botVerts[i].z);
+    if (hollow && lidIsRing(false)) casingInnerContour(pg, botInner, false);   // closed at the bottom: no hole
+    pg.endShape(CLOSE);
+  }
 
   if (hollow) {
     for (int i = 0; i < topInner.length; i++) {

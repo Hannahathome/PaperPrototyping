@@ -246,7 +246,7 @@ boolean printTopLid = true;
 float wallThickness = 5.0;                     // Gap between inner and outer walls (mm), unless innerSizeByDiameter (HollowSize.pde)
 boolean showInnerWall = true;                  // Toggle to show/hide inner wall in preview
 float wallThickness_px;                        // The gap in use, in pixels (hollowWallMM)
-boolean innerWallTabsOffset = false;           // Set while drawing the inner wall: its tabs keep the inner wall's own length
+boolean innerWallTabsOffset = false;           // Set while drawing the inner wall: its own tab length, and its tabs on the other half of each edge
 
 // ==================== INNER SHAPE PARAMETERS (for donut lids) ====================
 int nSidesInner = 4;                           // Number of sides for inner polygon (default same as outer)

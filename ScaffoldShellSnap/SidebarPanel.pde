@@ -2291,6 +2291,7 @@ class SidebarPanel {
   // consumed, so the caller knows not to also zoom the 3D view.
   boolean handleMouseWheel(float count) {
     if (activeMainTab == MAIN_TAB_FRAME) return handleFrameTabWheel(count);
+    if (activeMainTab == MAIN_TAB_TEXTURE && innerTexShown()) return handleInnerTexWheel(count);
     if (activeMainTab != MAIN_TAB_TEXTURE || activeTextureTab != TEX_TAB_PER_PANEL) return false;
     if (mouseX < x || mouseX > x + w) return false;
     float[] v = panelListViewport();

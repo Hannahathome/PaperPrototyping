@@ -92,9 +92,14 @@ float framePhaseDeg(int n) {
 class ShellGeometry {
   int n;
   PVector[] bot, top;
-  ArrayList<PVector[]> botTabs = new ArrayList<PVector[]>();   // inner flaps, folded in (FS)
-  ArrayList<PVector[]> topTabs = new ArrayList<PVector[]>();
-  float tabDepthUsed;                                           // after the clamps below
+  // Inner flaps (FS). Strip flaps: on the wall strip, folded flat under the lids.
+  // Lid flaps: on the lids, folded down against the inside of the walls.
+  ArrayList<PVector[]> botTabs     = new ArrayList<PVector[]>();
+  ArrayList<PVector[]> topTabs     = new ArrayList<PVector[]>();
+  ArrayList<PVector[]> botLidFlaps = new ArrayList<PVector[]>();
+  ArrayList<PVector[]> topLidFlaps = new ArrayList<PVector[]>();
+  ArrayList<PVector>   lidFlapNormals = new ArrayList<PVector>();   // per wall, toward the axis
+  float tabDepthUsed;                                               // after the clamps below
 }
 
 ShellGeometry buildShellGeometry() {
@@ -107,22 +112,30 @@ ShellGeometry buildShellGeometry() {
 }
 
 // ---------------------------------------------------------------------------
-// Inner flaps: the glue tabs on each wall panel's top and bottom edge
+// Inner flaps: two sets, one from the wall strip and one from the lids
 // ---------------------------------------------------------------------------
 //
-// PORTED FROM ScaffoldShell's net (api.pde drawBottomTabContour() / drawTopTabContour(),
-// sizes from Param.pde) -- KEEP IN STEP. Each wall panel has one tab on its bottom edge and
-// one on its top edge, folded 90 degrees inward so it lies flat under the lid. In the net:
-//   - a tab spans HALF its edge (inset = side / 4, tab = 2 x inset), at one end of it;
-//   - a straight neck for tab_neck_ratio (0.8) of the depth, then it narrows by
-//     arrowheadFlare = inset / 3 on each side over the rest;
+// PORTED FROM ScaffoldShell's templates -- KEEP IN STEP:
+//   STRIP FLAPS  api.pde drawBottomTabContour() / drawTopTabContour(): one on each wall
+//                panel's bottom and top edge, folded 90 degrees inward, flat under the lid.
+//   LID FLAPS    api.pde drawPolygonLid(): one on each lid edge, folded 90 degrees down
+//                (top lid) or up (bottom lid), flat against the inside of the wall.
+// Both have the same shape (sizes from Param.pde):
+//   - a flap spans HALF its edge (inset = side / 4, flap = 2 x inset), at one end of it;
+//   - a straight neck, then angled sides that come in by arrowheadFlare = inset / 3 at the
+//     tip. The neck differs: 0.8 of the depth on the strip (tab_neck_ratio), so only its
+//     corners are cut off, but 0.2 on the lids (TAB_DEPTH_FRACTION), so those are clearly
+//     angled. Checked against exported template PDFs;
 //   - depth = tabDepth, clamped to half of either edge and half the panel's slant height.
-// The net draws the shell upside down (bottom edge at the top), so seen upright from outside
-// the BOTTOM tab sits on the LEFT half of its edge and the TOP tab on the RIGHT half --
-// "right" being the direction of increasing angle, vertex i -> i + 1.
+// On every edge the strip's flap and the lid's flap take the two different halves. Seen
+// upright from outside, with "right" the direction of increasing angle (vertex i -> i + 1):
+//   bottom edge: strip flap on the LEFT half, lid flap on the RIGHT half;
+//   top edge:    strip flap on the RIGHT half, lid flap on the LEFT half.
+// (The net draws the strip upside down; the lid template is drawn from outside the lid.)
 
-final float TAB_NECK_RATIO = 0.8;
-final float TAB_LIFT       = 0.15;   // mm inside the lid plane, so the lid does not hide it
+final float STRIP_NECK_RATIO = 0.8;   // tab_neck_ratio
+final float LID_NECK_RATIO   = 0.2;   // TAB_DEPTH_FRACTION
+final float TAB_LIFT       = 0.15;   // mm inside the lid / wall, so the paper does not hide it
 
 void buildInnerTabs(ShellGeometry s) {
   int n = s.n;
@@ -140,21 +153,31 @@ void buildInnerTabs(ShellGeometry s) {
 
   for (int i = 0; i < n; i++) {
     int j = (i + 1) % n;
-    // Bottom: the left half, bot[i] -> its midpoint.
-    s.botTabs.add(innerTab(s.bot[i], s.bot[j], 0, 0.5, depth, sideBot / 4, +TAB_LIFT));
-    // Top: the right half, the midpoint -> top[i + 1].
-    s.topTabs.add(innerTab(s.top[i], s.top[j], 0.5, 1, depth, sideTop / 4, -TAB_LIFT));
+    PVector botMid = PVector.lerp(s.bot[i], s.bot[j], 0.5);
+    PVector topMid = PVector.lerp(s.top[i], s.top[j], 0.5);
+    PVector toAxis = new PVector(-botMid.x, -botMid.y, 0).normalize();   // square to the edges
+    PVector up   = PVector.sub(topMid, botMid).normalize();              // up the wall, square to the edges
+    PVector wallIn = PVector.sub(s.bot[j], s.bot[i]).cross(up).normalize();
+    if (wallIn.dot(toAxis) < 0) wallIn.mult(-1);                          // inward normal of the wall
+    s.lidFlapNormals.add(wallIn);
+
+    // Strip flaps: flat under the lids, pointing at the axis.
+    s.botTabs.add(innerTab(s.bot[i], s.bot[j], 0, 0.5, depth, STRIP_NECK_RATIO, sideBot / 4, toAxis, new PVector(0, 0,  TAB_LIFT)));
+    s.topTabs.add(innerTab(s.top[i], s.top[j], 0.5, 1, depth, STRIP_NECK_RATIO, sideTop / 4, toAxis, new PVector(0, 0, -TAB_LIFT)));
+    // Lid flaps: against the inside of the wall, the other half of each edge.
+    PVector lift = PVector.mult(wallIn, TAB_LIFT);
+    s.botLidFlaps.add(innerTab(s.bot[i], s.bot[j], 0.5, 1, depth, LID_NECK_RATIO, sideBot / 4, up, lift));
+    s.topLidFlaps.add(innerTab(s.top[i], s.top[j], 0, 0.5, depth, LID_NECK_RATIO, sideTop / 4, PVector.mult(up, -1), lift));
   }
 }
 
-// One tab on edge a -> b, from fraction u0 to u1 of it, folded flat toward the axis.
-PVector[] innerTab(PVector a, PVector b, float u0, float u1, float depth, float inset, float lift) {
+// One flap on edge a -> b, from fraction u0 to u1 of it, folded so it points along dir
+// (a unit vector square to the edge), then moved by shift.
+PVector[] innerTab(PVector a, PVector b, float u0, float u1, float depth, float neckRatio, float inset, PVector in, PVector shift) {
   PVector along = PVector.sub(b, a).normalize();
-  PVector mid = PVector.lerp(a, b, 0.5);
-  PVector in = new PVector(-mid.x, -mid.y, 0).normalize();   // toward the axis, square to the edge
   PVector pL = PVector.lerp(a, b, u0);
   PVector pR = PVector.lerp(a, b, u1);
-  float neck = depth * TAB_NECK_RATIO;
+  float neck = depth * neckRatio;
   float flare = inset / 3;
   PVector[] q = {
     pL.copy(),
@@ -164,7 +187,7 @@ PVector[] innerTab(PVector a, PVector b, float u0, float u1, float depth, float 
     PVector.add(pR, PVector.mult(in, neck)),
     pR.copy()
   };
-  for (PVector v : q) v.z += lift;
+  for (PVector v : q) v.add(shift);
   return q;
 }
 
@@ -311,8 +334,7 @@ ArrayList<PVector[]> trimVertical(ArrayList<PVector[]> segs, FrameGeometry g) {
 // Wall struts as solids: _local_draw_half_edge() + the top trim
 // ---------------------------------------------------------------------------
 //
-// OpenSCAD builds the strut along its own axis, rotated by rotate([0, b, a]) with
-// b = acos(v.z / d), a = atan2(v.y, v.x). In that local frame:
+// In the strut's own frame (z along it, y sideways along the shell's perimeter):
 //   - a cylinder of radius r from t = 0 to t = d + r (one radius past the top corner);
 //   - a wedge cutter removes local y > yCut(t) over the top flap_length, where yCut runs
 //     linearly from r (no cut) at t = d + r - flap to 0 (the centre line) at the tip;
@@ -320,6 +342,13 @@ ArrayList<PVector[]> trimVertical(ArrayList<PVector[]> segs, FrameGeometry g) {
 // So each cross-section is a circle clipped by the line y = yCut: an arc plus a chord. The
 // mesh samples it at fixed counts, so slices join up into quads, and every surface line is
 // cut where it crosses z = zTop. The cap left there is flat and horizontal.
+//
+// WHICH SIDE IS TAPERED -- DIFFERS FROM THE .SCAD ON PURPOSE. The taper makes room for the top
+// lid's flap, which folds down beside the strut. That flap starts at top[i] and runs toward
+// top[i + 1] (buildInnerTabs()), so the cut faces increasing angle on every strut.
+// _local_draw_half_edge() instead takes its y from the strut's lean, atan2(v.y, v.x), which
+// only lands on the flap's side when the shell widens upward: when it narrows upward the cut
+// is on the opposite side, and on a straight prism every cut faces +y.
 
 final int FLAP_ARC_N   = 25;   // samples on the round part, both ends included
 final int FLAP_CHORD_N = 6;    // samples on the flat cut, both ends included
@@ -335,12 +364,11 @@ class StrutMesh {
 StrutMesh buildWallStrutMesh(PVector p1, PVector p2, float r, float flap, float zTrim) {
   PVector v = PVector.sub(p2, p1);
   float d = v.mag();
-  float b = acos(constrain(v.z / d, -1, 1));
-  float a = (abs(v.x) < 1e-6 && abs(v.y) < 1e-6) ? 0 : atan2(v.y, v.x);   // atan2(0,0) = 0 in OpenSCAD
+  float a = atan2(p1.y, p1.x);                 // the corner's angle around the axis
 
-  PVector xl = new PVector(cos(b) * cos(a), cos(b) * sin(a), -sin(b));
-  PVector yl = new PVector(-sin(a), cos(a), 0);
   PVector zl = PVector.div(v, d);
+  PVector yl = new PVector(-sin(a), cos(a), 0); // increasing angle: the lid flap's side
+  PVector xl = yl.cross(zl);                    // unit: the strut leans radially, square to yl
 
   float ext = d + r;
   float h80 = ext - flap;                    // where the taper begins

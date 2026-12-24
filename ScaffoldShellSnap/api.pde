@@ -104,11 +104,12 @@ void drawRightSlantFlap(PVector p2, PVector p3, float flapDepth, float inset, fl
 
 
 void drawBottomTabContour(PVector p, PVector d, float tabDepth, float tabInset, float arrowheadFlare, float neckDepth) {
-  // Bottom tabs sit on the right half of the edge, on the inner wall too: folded, the inner
-  // wall faces the other way, so its tabs land on the half the outer wall's leave free and
-  // the donut lid's hole tabs fit between them.
-  float tabL = p.x + tabInset*2;
-  float tabR = p.x + d.x;
+  // Bottom tabs sit on the right half of the edge, or the left half on the inner wall. The
+  // inner wall is rolled with its printed side towards the hole, the outer wall with it
+  // outwards: rolled the other way round, the inner wall's tabs need the other half to fall
+  // between the donut lid's hole tabs.
+  float tabL = innerWallTabsOffset ? p.x : p.x + tabInset*2;
+  float tabR = innerWallTabsOffset ? p.x + d.x - tabInset*2 : p.x + d.x;
 
   drawDashedLine(tabR, p.y + d.y, tabL, p.y + d.y, dash_px, gap_px);
 
@@ -125,9 +126,9 @@ void drawBottomTabContour(PVector p, PVector d, float tabDepth, float tabInset, 
 }
 
 void drawTopTabContour(PVector p, PVector d, float tabDepth, float tabInset, float arrowheadFlare, float neckDepth) {
-  // Top tabs sit on the left half of the edge, on the inner wall too (see above)
-  float tabL = p.x;
-  float tabR = p.x + d.x - tabInset*2;
+  // Top tabs sit on the left half of the edge, or the right half on the inner wall (see above)
+  float tabL = innerWallTabsOffset ? p.x + tabInset*2 : p.x;
+  float tabR = innerWallTabsOffset ? p.x + d.x : p.x + d.x - tabInset*2;
 
   drawDashedLine(tabL, p.y, tabR, p.y, dash_px, gap_px);
 

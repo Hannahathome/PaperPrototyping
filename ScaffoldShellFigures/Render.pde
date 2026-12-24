@@ -36,16 +36,16 @@ void renderPanel(PGraphics pg, int kind, ShellGeometry sg, FrameGeometry fg, flo
   pg.sphereDetail(SPHERE_DETAIL);
 
   if (kind == PANEL_SHELL) {
-    if (showInnerFlaps) drawInnerTabs(pg, sg, true);   // inside: seen with a lid off
+    drawInnerTabs(pg, sg, true);   // inside: seen with a lid off
     drawShell(pg, sg, 255, k);   // opaque: the closed paper enclosure
   } else {
     if (fg.valid) {
       drawScaffold(pg, fg);
-      if (kind == PANEL_ASSEMBLY && showInnerFlaps) drawInnerTabs(pg, sg, false);
+      if (kind == PANEL_ASSEMBLY) drawInnerTabs(pg, sg, false);
       if (showRigBoxes) drawRigBoxes(pg, fg, k);
     }
     if (kind == PANEL_ASSEMBLY) {
-      if (!fg.valid && showInnerFlaps) drawInnerTabs(pg, sg, false);
+      if (!fg.valid) drawInnerTabs(pg, sg, false);
       drawShell(pg, sg, overlayAlpha, k);
     }
   }
@@ -101,36 +101,84 @@ void drawShell(PGraphics pg, ShellGeometry s, float alpha, float k) {
 
   if (seeThrough) pg.hint(ENABLE_DEPTH_MASK);
 
+  // Edges. With "Colour flaps" the wall edges take the strip's colour, and the top and
+  // bottom rims the lid's colour while that lid is shown (the strip's otherwise).
   pg.noFill();
-  pg.stroke(CLR_EDGE);
   pg.strokeWeight(edgeWeight);
+  color rimTop = !colourFlaps ? CLR_EDGE : (showTopLid    ? CLR_LID : CLR_STRIP);
+  color rimBot = !colourFlaps ? CLR_EDGE : (showBottomLid ? CLR_LID : CLR_STRIP);
   for (int i = 0; i < n; i++) {
     int j = (i + 1) % n;
+    pg.stroke(rimBot);
     lineFS(pg, s.bot[i], s.bot[j]);
+    pg.stroke(rimTop);
     lineFS(pg, s.top[i], s.top[j]);
+    pg.stroke(colourFlaps ? CLR_STRIP : CLR_EDGE);
     lineFS(pg, s.bot[i], s.top[i]);
   }
   pg.popStyle();
 }
 
-// The inner flaps: each wall's top and bottom glue tab, folded flat under the lids. Opaque,
-// so they read through the see-through shell; outlined in the accent so they stand apart from
-// the lids they lie on. The outline leaves out the fold line, which is the shell's own edge.
-// Lines are drawn a little toward the viewer, so behind an OPAQUE lid (the Shell panel) a
-// tab's outline would show through it: there, a tab under a lid that is shown gets none.
+// The inner flaps (Geometry.pde): the strip's, flat under the lids, and the lids', flat
+// against the walls. Opaque, so they read through the see-through shell; each set has its own
+// colour when "Colour flaps" is on (grey otherwise). An outline leaves out the fold line, which is the
+// shell's own edge.
+// Lines are drawn a little toward the viewer, so behind OPAQUE paper (the Shell panel) a
+// flap's outline would show through it. There, strip flaps under a lid that is shown get no
+// outline, and a lid flap gets one only while a lid is off and its wall shows its inside
+// to the camera (on a wall facing the camera it would show through from behind).
 void drawInnerTabs(PGraphics pg, ShellGeometry s, boolean opaqueShell) {
+  if (!showStripFlaps && !showLidFlaps) return;
+  // In the assembly panel the flaps are paper like the shell, so they take the overlay
+  // opacity too (faces only; outlines stay solid, as the shell's edges do).
+  float alpha = opaqueShell ? 255 : overlayAlpha;
+  boolean seeThrough = alpha < 255;
   pg.pushStyle();
   pg.noStroke();
-  pg.fill(CLR_TAB);
-  for (PVector[] t : s.botTabs) polygonP(pg, toP(t), new PVector(0, -1, 0));   // faces up, into the shell
-  for (PVector[] t : s.topTabs) polygonP(pg, toP(t), new PVector(0,  1, 0));   // faces down
+  if (seeThrough) pg.hint(DISABLE_DEPTH_MASK);
+  if (showStripFlaps) {
+    pg.fill(colourFlaps ? CLR_STRIP_FILL : CLR_FLAP, alpha);
+    for (PVector[] t : s.botTabs) polygonP(pg, toP(t), new PVector(0, -1, 0));   // faces up, into the shell
+    for (PVector[] t : s.topTabs) polygonP(pg, toP(t), new PVector(0,  1, 0));   // faces down
+  }
+  if (showLidFlaps) {
+    pg.fill(colourFlaps ? CLR_LID_FILL : CLR_FLAP, alpha);
+    for (int i = 0; i < s.botLidFlaps.size(); i++) {
+      PVector nIn = toP(s.lidFlapNormals.get(i));
+      polygonP(pg, toP(s.botLidFlaps.get(i)), nIn);
+      polygonP(pg, toP(s.topLidFlaps.get(i)), nIn);
+    }
+  }
+
+  if (seeThrough) pg.hint(ENABLE_DEPTH_MASK);
 
   pg.noFill();
-  pg.stroke(CLR_ACCENT);
   pg.strokeWeight(edgeWeight * 0.75);
-  if (!(opaqueShell && showBottomLid)) for (PVector[] t : s.botTabs) tabOutline(pg, t);
-  if (!(opaqueShell && showTopLid))    for (PVector[] t : s.topTabs) tabOutline(pg, t);
+  pg.stroke(colourFlaps ? CLR_STRIP : CLR_EDGE);
+  if (showStripFlaps) {
+    if (!(opaqueShell && showBottomLid)) for (PVector[] t : s.botTabs) tabOutline(pg, t);
+    if (!(opaqueShell && showTopLid))    for (PVector[] t : s.topTabs) tabOutline(pg, t);
+  }
+  pg.stroke(colourFlaps ? CLR_LID : CLR_EDGE);
+  if (showLidFlaps && !(opaqueShell && showBottomLid && showTopLid)) {
+    for (int i = 0; i < s.botLidFlaps.size(); i++) {
+      if (opaqueShell && facesViewer(pg, s.bot[i], PVector.mult(s.lidFlapNormals.get(i), -1))) continue;
+      tabOutline(pg, s.botLidFlaps.get(i));
+      tabOutline(pg, s.topLidFlaps.get(i));
+    }
+  }
   pg.popStyle();
+}
+
+// Whether a face through point p (FS) with outward normal n (FS) faces the camera, under the
+// panel's current view.
+boolean facesViewer(PGraphics pg, PVector p, PVector n) {
+  PMatrix3D m = (PMatrix3D) pg.getMatrix();
+  PVector a = m.mult(toP(p), null);
+  PVector b = m.mult(toP(PVector.add(p, n)), null);
+  PVector ne = PVector.sub(b, a);
+  if (orthoView) return ne.z > 0;   // looking down -z
+  return ne.dot(a) < 0;             // eye at the origin
 }
 
 // A tab's free edges: from one end of the fold line, round the tip, to the other.
