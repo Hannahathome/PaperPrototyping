@@ -8,6 +8,8 @@
 //     child, inner;
 //   - the host: beside every slit those tabs go through, on the side that stays paper;
 //   - a rim joint (two lids of the same size, no slits): on every tab of both lids.
+//   - a tube that goes into its host without its donut lid: on the mating tabs of its outer
+//     and inner walls instead (drawChildWallTabMarks).
 //
 // So whichever tab or slit you are holding, it says where it goes. The marks beside the
 // slits go on the side the child covers, so the finished model does not show them.
@@ -154,4 +156,56 @@ boolean onLidPaper(PVector p, float r, PVector[] rim, PVector[] hole) {
     }
   }
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// A tube without its donut lid
+// ---------------------------------------------------------------------------
+
+// A tube standing in a joint without its donut lid (jointDropsChildLid, HollowJoint.pde)
+// mates by its walls' tabs, so the marks go there: on every bottom tab (or top tab, when it
+// stands on its top end) of the outer wall and of the inner wall. Call at the strip origin,
+// where drawConnectionSlitsOnPanels() is called.
+void drawChildWallTabMarks() {
+  if (bExportingCutFile || connections == null || connections.isEmpty() || _drawingShapeIdx < 0) return;
+  if (!sidePanelFrameAvailable()) return;
+  for (Connection c : connections) {
+    if (c.childShapeIdx != _drawingShapeIdx || !jointDropsChildLid(c)) continue;
+    boolean top = c.childFlipped;
+    SidePanelPose[] poses = sidePanelPosesPx();
+    if (poses != null) {
+      for (SidePanelPose p : poses) {
+        if (p == null) continue;
+        float edge = top ? sidePanelTopEdgePx(p.index) : sidePanelBottomEdgePx(p.index);
+        float t = sideTabPx(edge, panelWallPx(p.index));
+        drawWallTabMark(c, p, sidePanelHeightPx(p.index), edge, t, top, false);
+      }
+    }
+    InnerWall w = innerWallOf();
+    if (w == null) continue;
+    for (InnerPiece piece : innerWallPieces(w)) {
+      SidePanelPose[] ip = new SidePanelPose[w.n];
+      _fillSidePanelPoses(ip, piece.from, piece.to, w.top[0], w.bot[0], w.h, piece.x, piece.y, 0);
+      float edge = top ? w.top[0] : w.bot[0];
+      float t = min(w.tabDepth, 0.5 * min(w.top[0], w.bot[0]));
+      for (int k = piece.from; k < piece.to; k++) {
+        if (ip[k] != null) drawWallTabMark(c, ip[k], w.h, edge, t, top, true);
+      }
+    }
+  }
+}
+
+// The mark on one panel's mating tab. The panel's frame has its middle at the origin and
+// the bottom rim at -h/2 (SidePanelFrame.pde). Outer wall: bottom tab on the right half, top
+// tab on the left; the inner wall the other way round (drawBottomTabContour, api.pde).
+void drawWallTabMark(Connection c, SidePanelPose p, float hPx, float edgePx, float tabPx, boolean top, boolean inner) {
+  float r = pairMarkRadiusMM(c, min(tabPx * 0.3, edgePx * 0.12) / MM_current);
+  if (r <= 0) return;
+  float side = (top ? -1 : 1) * (inner ? -1 : 1);
+  pushMatrix();
+  translate(p.originPx.x, p.originPx.y);
+  rotate(p.rotRad);
+  translate(side * edgePx / 4, top ? hPx / 2 + tabPx / 2 : -hPx / 2 - tabPx / 2);
+  drawConnectionPairMark(c, r * MM_current);
+  popMatrix();
 }

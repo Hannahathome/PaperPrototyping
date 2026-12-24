@@ -217,7 +217,7 @@ int[] usedPages() {
       int p = constrain(repPage(s, rep), 0, pageCount - 1);
       if (!used[p]) { used[p] = true; n++; }
       int lp = repLidPage(s, rep);
-      if (lp >= 0 && (s.printBotLid || s.printTopLid)) {   // no lids left: no sheet for them
+      if (lp >= 0 && (lidPrinted(s, false) || lidPrinted(s, true))) {   // no lids left: no sheet for them
         lp = constrain(lp, 0, pageCount - 1);
         if (!used[lp]) { used[lp] = true; n++; }
       }

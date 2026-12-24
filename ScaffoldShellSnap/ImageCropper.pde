@@ -17,6 +17,7 @@ class ImageCropper {
   // State variables
   int cropperMode = CROP_MODE_PANEL;
   int cropperPanelIndex = -1;  // Which panel/lid index
+  int innerShape = -1;         // >= 0: editing that shape's inner wall image (InnerTexture.pde)
   PImage cropperSourceImage = null;
   PImage workingImage = null;  // The image being edited
   
@@ -80,7 +81,17 @@ class ImageCropper {
   
   // Open the cropper with a texture
   void open(int mode, int panelIndex, PImage sourceImg) {
+    openFor(mode, panelIndex, sourceImg, -1);
+  }
+
+  // The same editor on a hollow shape's inner wall image: panel or strip.
+  void openInner(int mode, int panelIndex, PImage sourceImg, int shapeIdx) {
+    openFor(mode, panelIndex, sourceImg, shapeIdx);
+  }
+
+  void openFor(int mode, int panelIndex, PImage sourceImg, int innerShapeIdx) {
     if (sourceImg == null) return;
+    innerShape = innerShapeIdx;
     
     cropperMode = mode;
     cropperPanelIndex = panelIndex;
@@ -125,6 +136,10 @@ class ImageCropper {
   }
   
   void calculateAspectRatio() {
+    if (innerShape >= 0) {
+      float[] ia = innerCropAspect(cropperMode, cropperPanelIndex);
+      if (ia != null) { cropAspectRatio = ia[0]; cropPhysicalWidthMm = ia[1]; return; }
+    }
     switch (cropperMode) {
       case CROP_MODE_PANEL:
         // Use bottom edge width / height for trapezoid panels
@@ -296,11 +311,11 @@ class ImageCropper {
   }
   
   void drawAspectRatioLabel() {
-    String label = "";
+    String label = innerShape >= 0 ? "Inner wall " : "";
     if (cropperMode == CROP_MODE_PANEL) {
-      label = "Panel " + (cropperPanelIndex + 1) + " • ";
+      label += "Panel " + (cropperPanelIndex + 1) + " • ";
     } else if (cropperMode == CROP_MODE_STRIP) {
-      label = "Strip • ";
+      label += "Strip • ";
     } else if (cropperMode == CROP_MODE_WRAP) {
       label = "Wrap • ";
     } else if (cropperMode == CROP_MODE_LID) {
@@ -660,7 +675,10 @@ class ImageCropper {
   
   void reset() {
     // Restore from original image
-    if (cropperMode == CROP_MODE_PANEL && originalPanelTextures != null && 
+    PImage innerOrig = innerShape >= 0 ? innerCropOriginal(innerShape, cropperMode, cropperPanelIndex) : null;
+    if (innerShape >= 0) {
+      if (innerOrig != null) workingImage = innerOrig.get();
+    } else if (cropperMode == CROP_MODE_PANEL && originalPanelTextures != null && 
         cropperPanelIndex >= 0 && cropperPanelIndex < originalPanelTextures.length &&
         originalPanelTextures[cropperPanelIndex] != null) {
       workingImage = originalPanelTextures[cropperPanelIndex].get();
@@ -715,7 +733,9 @@ class ImageCropper {
     // Create cropped image
     PImage croppedImg = createCroppedImage();
     
-    if (croppedImg != null) {
+    if (croppedImg != null && innerShape >= 0) {
+      innerCropApply(innerShape, cropperMode, cropperPanelIndex, croppedImg);
+    } else if (croppedImg != null) {
       // Apply to appropriate texture based on mode
       switch (cropperMode) {
         case CROP_MODE_PANEL:
@@ -814,6 +834,10 @@ class ImageCropper {
   
   void uploadNewImage() {
     // Trigger file picker based on current mode
+    if (innerShape >= 0) {
+      innerCropUpload(innerShape, cropperMode, cropperPanelIndex);
+      return;
+    }
     switch (cropperMode) {
       case CROP_MODE_PANEL:
         selectPanelTexture(cropperPanelIndex);

@@ -269,8 +269,9 @@ void saveGlobalsTo(ShapeSpec s) {
   s.uiSplitHalf2Rotation = uiSplitHalf2Rotation;
   s.textureBleed     = textureBleed;
   s.hollowMode       = hollowMode;
-  s.printBotLid      = printBotLid;
-  s.printTopLid      = printTopLid;
+  // A lid a joint leaves out reads as off (loadGlobalsFrom); the shape keeps its own setting
+  if (!lidDroppedByJoint(s, false)) s.printBotLid = printBotLid;
+  if (!lidDroppedByJoint(s, true))  s.printTopLid = printTopLid;
   s.wallThickness    = wallThickness;
   s.enableInnerShape = enableInnerShape;
   s.hollowClosedBottom = hollowClosedBottom;
@@ -377,8 +378,8 @@ void loadGlobalsFrom(ShapeSpec s) {
   uiSplitHalf2Rotation = s.uiSplitHalf2Rotation;
   textureBleed     = s.textureBleed;
   hollowMode       = s.hollowMode;
-  printBotLid      = s.printBotLid;
-  printTopLid      = s.printTopLid;
+  printBotLid      = lidPrinted(s, false);   // off too when a joint leaves it out (HollowJoint.pde)
+  printTopLid      = lidPrinted(s, true);
   wallThickness    = s.wallThickness;
   enableInnerShape = s.enableInnerShape;
   hollowClosedBottom = s.hollowClosedBottom;

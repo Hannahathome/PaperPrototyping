@@ -506,6 +506,12 @@ void clampConnectionsToPanelCount(int shapeIdx, int nPanels) {
 void drawOneConnectionSlitRing(Connection c) {
   drawInnerSlitRing(c);
   if (connectionNeedsNoCut(c)) return;
+  if (jointDropsChildLid(c)) {   // a tube without its lid: the outer wall's tabs (HollowJoint.pde)
+    for (PVector[] s : outerSlitsMM(c)) {
+      line(s[0].x * MM_current, s[0].y * MM_current, s[1].x * MM_current, s[1].y * MM_current);
+    }
+    return;
+  }
   LidRim rim = childMateRim(c);
   if (rim.a <= 0 || rim.b <= 0) return;
   pushMatrix();

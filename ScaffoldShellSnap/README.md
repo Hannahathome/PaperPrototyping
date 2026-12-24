@@ -319,13 +319,19 @@ tube's ring-shaped lid or wall, and tubes on each other.
 - On a tube's wall, only the outer wall is cut. Fold the tabs flat in the gap behind it.
 - On a ring lid, every slit needs 1 mm of paper on both sides. Where one lands in the hole, or
   too close to an edge, the joint turns red with a warning. It can still be exported.
-- A tube on a solid lid of its own size gets slits for the inner tabs only, as the outer edges
+- A tube whose end goes into slits stands in them **without its donut lid** at that end: the
+  lid is left off the template, and the bottom tabs of its outer and inner walls go straight
+  through the slits. So the slits sit where the walls' tabs come down, the half of each edge
+  the donut lid's own tabs would leave free. Detaching it brings the lid back. A joint that
+  cuts nothing (matching rims and holes) keeps both lids.
+- A tube on a solid lid of its own size gets slits for the inner wall only, as the outer edges
   tab together.
 - Two tubes of the same outer size get **equal holes**: the attached shape takes over the host's
   inner shape, size and rotation. After that, changing either one changes the other, and so on
   through a whole stack. Both the Connect notes and the size slider's caption say so. Detaching
   or undoing the joint ends the link but leaves the sizes as they are.
-- A tube's pairing marks go on its outer and inner tabs (see Pairing marks).
+- A tube's pairing marks go on its outer and inner tabs (see Pairing marks); without its donut
+  lid, on the mating tabs of its outer and inner walls.
 - A tube **closed at the bottom** has a whole lid there, so that end connects as a solid lid:
   anything may stand in its middle, a tube standing on its closed end needs no inner slits,
   and a closed end never shares a hole with the tube it meets.
@@ -445,10 +451,15 @@ instead, build it closed at the bottom and turn it over.
 A hollow shape's inner wall can have a fill and images of its own. On the Texture tab, switch
 **Wall** to *Inside* (the switch only shows for a hollow shape). It offers a fill colour, one
 image per panel, or one strip bent round the whole inner wall; wrap is for the outside only.
-The printed side of the inner wall faces into the hole, so this is what you see through the
-shape. Panel 1 is the left one on the sheet. A split inner wall keeps its images across both
-halves. The 3D view shows it from inside. Images are not cropped or rotated here, and the
-inner fill colour is saved in the JSON as `inner_color`; the images are not.
+The editor is laid out as the outside one: *Per Panel* and *Strip* tabs, **Restore All to
+Default** / **Apply to All**, and per panel an ON/OFF switch and **Upload** / **Edit**. Edit
+opens the same crop editor (move, zoom, rotate, text, marker), with the crop box shaped to the
+inner panel or the whole inner strip. Roll the inner wall with its printed side towards the hole (the sheet says so above it): that
+way round its tabs fall between the donut lid's hole tabs. The printed side of the inner wall
+faces into the hole,
+so this is what you see through the shape. Panel 1 is the left one on the sheet. A split inner
+wall keeps its images across both halves. The 3D view shows it from inside. The inner fill
+colour is saved in the JSON as `inner_color`; the images are not.
 
 ## Strip texture rotation
 

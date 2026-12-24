@@ -98,6 +98,39 @@ boolean connectionCutsNothing(Connection c) {
   return connectionNeedsNoCut(c) && !connectionCutsInner(c);
 }
 
+// A tube whose open end is slit into its host goes in without its donut lid: that lid is
+// left off the template, and its outer and inner walls' bottom tabs go straight through the
+// slits. A joint that cuts nothing (rims and holes that match) keeps its lids, which tab
+// together at the rims.
+boolean jointDropsChildLid(Connection c) {
+  if (c == null || shapes == null || c.childShapeIdx < 0 || c.childShapeIdx >= shapes.size()) return false;
+  if (c.parentShapeIdx < 0 || c.parentShapeIdx >= shapes.size()) return false;
+  ShapeSpec ch = shapes.get(c.childShapeIdx);
+  return hollowConnectable(ch) && lidIsRing(ch, c.childFlipped) && !connectionCutsNothing(c);
+}
+
+// Is this lid of the shape left out because the shape stands in a joint by it?
+boolean lidDroppedByJoint(ShapeSpec s, boolean isTop) {
+  if (s == null || connections == null || shapes == null) return false;
+  int idx = shapes.indexOf(s);
+  if (idx < 0) return false;
+  for (Connection c : connections) {
+    if (c.childShapeIdx == idx && c.childFlipped == isTop && jointDropsChildLid(c)) return true;
+  }
+  return false;
+}
+
+// The lid is on the template: not switched off, and not left out by a joint.
+boolean lidPrinted(ShapeSpec s, boolean isTop) {
+  return (isTop ? s.printTopLid : s.printBotLid) && !lidDroppedByJoint(s, isTop);
+}
+
+// lidDroppedByJoint() for the shape whose globals are loaded, for the 3D view.
+boolean loadedLidDropped(boolean isTop) {
+  return shapes != null && _loadedShapeIdx >= 0 && _loadedShapeIdx < shapes.size()
+      && lidDroppedByJoint(shapes.get(_loadedShapeIdx), isTop);
+}
+
 // One slit per edge of a regular polygon, from x1 to x2 along it (mm from its middle), as
 // { start, end } on the host face relative to posLocal.
 void addRingSlits(ArrayList<PVector[]> out, Connection c, int n, float edge, float x1, float x2, float pageRot) {
@@ -109,24 +142,28 @@ void addRingSlits(ArrayList<PVector[]> out, Connection c, int n, float edge, flo
   }
 }
 
-// The inner ring: the tab bases drawPolygonLidHollow() gives the hole, the first half of each
-// edge.
+// The inner ring: where the inner wall's bottom tabs come down, which is the second half of
+// each hole edge. The donut lid's own hole tabs take the first half; that lid is left out here
+// (jointDropsChildLid), and the wall's tabs are the ones that interlock with them.
 ArrayList<PVector[]> innerSlitsMM(Connection c) {
   ArrayList<PVector[]> out = new ArrayList<PVector[]>();
   if (!connectionCutsInner(c)) return out;
   InnerShape in = innerShapeOf(shapes.get(c.childShapeIdx));
   float e = in.edgeMM(c.childFlipped);
-  addRingSlits(out, c, in.n, e, -e / 2, 0, holePageRotation(in.rot, c.childFlipped));
+  addRingSlits(out, c, in.n, e, 0, e / 2, holePageRotation(in.rot, c.childFlipped));
   return out;
 }
 
-// The outer ring, as drawOneConnectionSlitRing() cuts it.
+// The outer ring, as drawOneConnectionSlitRing() cuts it: the child lid's tab bases, the
+// second half of each edge, or for a tube without its lid there the outer wall's bottom tabs,
+// which take the first half.
 ArrayList<PVector[]> outerSlitsMM(Connection c) {
   ArrayList<PVector[]> out = new ArrayList<PVector[]>();
   if (connectionNeedsNoCut(c)) return out;
   LidRim rim = childMateRim(c);
   if (!rim.isRect()) {
-    addRingSlits(out, c, rim.n, rim.a, 0, rim.a / 2, 0);
+    if (jointDropsChildLid(c)) addRingSlits(out, c, rim.n, rim.a, -rim.a / 2, 0, 0);
+    else                       addRingSlits(out, c, rim.n, rim.a, 0, rim.a / 2, 0);
     return out;
   }
   for (int i = 0; i < 4; i++) {

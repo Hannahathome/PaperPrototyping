@@ -542,6 +542,7 @@ void drawPlan(boolean img) {
       popMatrix();
     }
     if (!bExportingCutFile && ink()) drawConnectionSlitsOnPanels();
+    if (ink()) drawChildWallTabMarks();   // a tube in a joint without its donut lid (PairMarks.pde)
     if (!bExportingCutFile && ink()) drawRigCutoutsOnPanels();
     }  // partStrip
 
@@ -784,6 +785,7 @@ void drawPlan(boolean img) {
     // Preview and print layer: the wall slits go on top, where fills and textures cannot
     // bury them. The cut file drew them first instead — see the note above the strip.
     if (!bExportingCutFile && ink()) drawConnectionSlitsOnPanels();
+    if (ink()) drawChildWallTabMarks();   // a tube in a joint without its donut lid (PairMarks.pde)
     if (!bExportingCutFile && ink()) drawRigCutoutsOnPanels();
     }  // partStrip
 
